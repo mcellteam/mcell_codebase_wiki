@@ -428,20 +428,22 @@ found during the vertex-index project (doc 08) and predates it.
     clamp that runs first gets the first chance every time step.
   - **The clamps' order:** clamps run by surface class name, then molecule name, then side (§6.6).
   - **The molecule-order shuffle** of volume and surface molecules
-    (`Partition::shuffle_schedulable_molecule_ids`, `partition.cpp:941`, every 10,000 iterations
-    by default) picks each swap partner from 0..n−2 (`(n-1) * rand`, `:954`) instead of 0..i.
+    (`Partition::shuffle_schedulable_molecule_ids`, `partition.cpp:946`, every 10,000 iterations
+    by default) picks each swap partner from 0..n−2 (`(n-1) * rand`, `:959`) instead of 0..i.
     - So its orders aren't equally likely: two molecules are always swapped, and the last molecule
       never stays last.
-  - **`randomize_vector`** (`partition.cpp:141`), which orders vertex moves (`:169`, `:206`), has
+  - **`randomize_vector`** (`partition.cpp:141`), which orders vertex moves (`:174`, `:211`), has
     the same loop.
-    - With an empty list, `n-1` wraps around (unsigned) and it reads far out of bounds.
-    - So `Model.apply_vertex_moves()` with no moves added, and the default `randomize_order=True`
-      (`libmcell/definition/model.yaml:241`), ends Python with a segmentation fault.
+    - It returns on fewer than two items (`:143-147`), since 2026-12-03. Before, an empty list made
+      `n-1` wrap around (unsigned), and the loop read far out of bounds: `Model.apply_vertex_moves()`
+      with no moves added, and the default `randomize_order=True`
+      (`libmcell/definition/model.yaml:241`), ended Python with a segmentation fault. Test
+      `pymcell4_positive/1535_apply_vertex_moves_none_queued`.
   - Planned:
     - at each iteration, a seeded shuffle of the clamps from `world->rng`, MCell's own loop, the
       sorted order as the start, no draw with fewer than two clamps;
-    - both shuffle loops picking from 0..i, with `randomize_vector` returning on fewer than two
-      items;
+    - both shuffle loops picking from 0..i (`randomize_vector` already returns on fewer than two
+      items);
     - a review of the order of new volume molecules.
 
     Every MCell4 model with two or more acting clamps, 10,000 or more iterations, or randomized
@@ -473,7 +475,7 @@ integration boundary is clean: `World` owns one `BNG::BNGEngine`, and
 | `SimulationConfig` | `: public BNG::BNGConfig` | `simulation_config.h:29` |
 | `World::get_all_species()` | `BNG::SpeciesContainer&` | `world.h:168` → `bng_engine.get_all_species()` |
 | `World::get_all_rxns()` | `BNG::RxnContainer&` | `world.h:171` → `bng_engine.get_all_rxns()` |
-| BNGL/compartment data | `bng_engine.get_data()` → `BNG::BNGData` | `partition.cpp:896` |
+| BNGL/compartment data | `bng_engine.get_data()` → `BNG::BNGData` | `partition.cpp:901` |
 
 The call surface MCell4 actually uses:
 
@@ -484,7 +486,7 @@ The call surface MCell4 actually uses:
   (`world.cpp:687`); `.dump()` (`world.cpp:657`). The reaction-utility `.inl`
   (`rxn_utils.inl`) consults BNG rxn classes during diffusion to decide outcomes.
 - **`BNGData`** — `bng_engine.get_data().get_compartment(id)` returns a
-  `BNG::Compartment` (`partition.cpp:896,902`), used for compartment hierarchy /
+  `BNG::Compartment` (`partition.cpp:901,907`), used for compartment hierarchy /
   region containment. `.dump()` (`world.cpp:655`).
 - **`BNGConfig`** — `SimulationConfig::init()` calls `BNGConfig::init()`
   (`simulation_config.h:111`); final warnings via
@@ -845,7 +847,7 @@ counted on walls, which needs no inside.
   `MCell4Converter::check_compartments_watertight` (`mcell4_converter.cpp:1088`, called at `:1129`).
   The lines are the same and the stop is their own; the compartment tree needs watertight meshes.
 - **`Model.release_molecules`** checks its release the same way (`check_release_usage`,
-  `model.cpp:287`). It raises a `ValueError` and releases nothing.
+  `model.cpp:292`). It raises a `ValueError` and releases nothing.
 
 The lines of `nutmeg4_mdl/0210`: an inside-out cube that the model counts inside and releases
 into by concentration, and a cube whose faces each have their own four vertices, with three
@@ -949,10 +951,10 @@ check's values until a vertex of the object moves.
 | Usage errors (§6.3) | the flags, the boundary edges, the shells that face the wrong way |
 | Releases of volume molecules by concentration into one object | the signed volume (`release_event.cpp:866`) |
 | BNGL export | the volume (`get_geometry_object_volume`, `counted_volume_utils.cpp:347`) and the area (`bngl_exporter.cpp:99-105`, `:208-217`) |
-| `Model.get_object_area`, `get_object_volume` | the area, the flags and the signed volume (`introspection.cpp:225`, `:238-251`) |
+| `Model.get_object_area`, `get_object_volume` | the area, the flags and the signed volume (`introspection.cpp:236`, `:249-262`) |
 | OBJ export | `get_mesh_as_given` (`counted_volume_utils.cpp:371`) |
-| Vertex moves | the walls of the moved vertex (`partition.cpp:244`, `:500`), its 1-ring (`:589`) and the wall of a vertex pair (`:627`) |
-| `Model.get_vertex_unit_normal` | the walls of the vertex (`introspection.cpp:187`) |
+| Vertex moves | the walls of the moved vertex (`partition.cpp:249`, `:505`), its 1-ring (`:594`) and the wall of a vertex pair (`:632`) |
+| `Model.get_vertex_unit_normal` | the walls of the vertex (`introspection.cpp:198`) |
 | The corner-tile search of surface molecules | the walls of each shared vertex (`wall_utils.inl:91`) |
 | Region-border crossings of surface molecules | the side across (`diffusion_utils.inl:695`) |
 
@@ -1058,7 +1060,7 @@ MCell4 computes itself. The run peaks at 10.46 GB, against 10.33 GB before the p
      vertices through the Python API (Model.add_vertex_move)."
 7. **The getters** (Python API).
    - **What they return:** `Model.get_object_area(object)` and `Model.get_object_volume(object)`
-     (`introspection.cpp:217`, `:229`) return um^2 and um^3, at the walls' current positions.
+     (`introspection.cpp:228`, `:240`) return um^2 and um^3, at the walls' current positions.
    - **The volume is signed:** it is negative for an inside-out object, and a cavity is subtracted.
    - **A non-watertight object:** the volume getter raises `ValueError: Geometry object
      <name> is non-watertight (4 boundary edges), so it has no volume; see <report>`. The area is
@@ -1066,7 +1068,7 @@ MCell4 computes itself. The run peaks at 10.46 GB, against 10.33 GB before the p
    - **Before `initialize()`, or with `None`,** both getters raise the errors of the other geometry
      getters.
 8. **The OBJ export** (Python API).
-   - **The path:** `Model.export_geometry` (`model.cpp:226`) calls `World::export_geometry_to_obj`
+   - **The path:** `Model.export_geometry` (`model.cpp:231`) calls `World::export_geometry_to_obj`
      (`world.cpp:721`), which calls `export_geometry_objects_to_obj` (`counted_volume_utils.cpp:359`).
    - **What it writes:** each object as given, every vertex of its `vertex_list` in that order, at
      its current position, in um. The faces are its walls in `wall_list` order, with the model's
@@ -1369,9 +1371,9 @@ vertex-index project, is listed for later projects in `TODO_open_issues.md`.
   malformed geometry object" (`src4/wall.cpp:178`, `:200`).
 - **The wall–wall hit reported for a vertex move depends on the vertex numbering** (Python API).
   - The check visits a moved vertex's 1-ring in ascending index order: the table's list, sorted at
-    `partition.cpp:592` only to keep the order of the code before the table.
+    `partition.cpp:597` only to keep the order of the code before the table.
   - It stops at the first edge that crosses another object's wall or needs a redo
-    (`partition.cpp:644`). So the numbering decides which hit is reported, whether a redo cancels
+    (`partition.cpp:649`). So the numbering decides which hit is reported, whether a redo cancels
     the move without one, and the draws from `aux_rng`.
   - Whether the move is cancelled doesn't depend on the order.
   - Planned: every edge tested, every crossing reported, nothing sorted. It will also settle which
