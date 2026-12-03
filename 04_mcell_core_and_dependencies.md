@@ -845,7 +845,7 @@ counted on walls, which needs no inside.
   `MCell4Converter::check_compartments_watertight` (`mcell4_converter.cpp:1088`, called at `:1129`).
   The lines are the same and the stop is their own; the compartment tree needs watertight meshes.
 - **`Model.release_molecules`** checks its release the same way (`check_release_usage`,
-  `model.cpp:235`). It raises a `ValueError` and releases nothing.
+  `model.cpp:287`). It raises a `ValueError` and releases nothing.
 
 The lines of `nutmeg4_mdl/0210`: an inside-out cube that the model counts inside and releases
 into by concentration, and a cube whose faces each have their own four vertices, with three
@@ -1066,7 +1066,7 @@ MCell4 computes itself. The run peaks at 10.46 GB, against 10.33 GB before the p
    - **Before `initialize()`, or with `None`,** both getters raise the errors of the other geometry
      getters.
 8. **The OBJ export** (Python API).
-   - **The path:** `Model.export_geometry` (`model.cpp:174`) calls `World::export_geometry_to_obj`
+   - **The path:** `Model.export_geometry` (`model.cpp:226`) calls `World::export_geometry_to_obj`
      (`world.cpp:721`), which calls `export_geometry_objects_to_obj` (`counted_volume_utils.cpp:359`).
    - **What it writes:** each object as given, every vertex of its `vertex_list` in that order, at
      its current position, in um. The faces are its walls in `wall_list` order, with the model's
