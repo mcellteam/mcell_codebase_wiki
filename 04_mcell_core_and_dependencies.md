@@ -149,7 +149,7 @@ src4/
 ├── wall.{h,cpp}, wall_overlap.{h,cpp}, region_expr.{h,cpp}, region_utils.{h,cpp}
 ├── grid_position.{h,cpp}          # surface grid tile geometry
 ├── collision_structs.{h,cpp}      # Collision result records
-├── count_buffer.{h,cpp}           # buffered .dat/.gdat output
+├── count_buffer.{h,cpp}           # buffered .dat/.gdat output, 15 significant digits (std::to_chars)
 ├── simulation_config.{h,cpp}      # SimulationConfig : public BNG::BNGConfig
 ├── simulation_stats.{h,cpp}, memory_limit_checker.{h,cpp}
 │   ── Hot-path header-included code (see §3.4) ──
