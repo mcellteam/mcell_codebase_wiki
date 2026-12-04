@@ -97,6 +97,7 @@ mcell/CMakeLists.txt
 ├── add_subdirectory(libmcell)           # → MCell::libmcell (the Python API)  [doc 05]
 └── add_subdirectory(src4)               # → MCell::mcell4 (the engine)        [doc 04]
                                          #   + MCell::geometry (mesh checks, geometry analysis; static; linked by mcell4) [doc 04 §6]
+                                         #   + MCell::xxh64 (checksums of checkpoints; static; linked by mcell4) [doc 04 §3.8]
 
 Targets produced here:
   ├── add_executable(mcell …)            # MCell3 C sources + MDL flex/bison + links everything below
@@ -184,6 +185,9 @@ This is the cross-cutting view; each arrow is detailed in the linked doc.
   behavior/validation. Extending the API = edit YAML, regenerate, implement new virtuals in `api/`.
 - `NB_MODULE(mcell, m)` lives in `api/bindings.cpp`; `api/mcell4_converter.cpp` turns the
   Python `Model` into an MCell4 `World`.
+- **Checkpoints:** `api/python_exporter.cpp` saves a checkpoint's Python files and its
+  `simulation_state.bin`; `Model.load_checkpoint` and `api/mcell4_converter.cpp` restore the
+  state at `initialize()` (doc 04 §3.8).
 
 ### 5.4 Engine bridge: MCell3 ⇄ MCell4 — *in-process converter*  → doc 04
 - On MCell4's MDL path (`mcell -mcell4`), `src4/mcell3_world_converter.cpp` reads the legacy
@@ -226,7 +230,7 @@ annotated class example, and the regeneration/build commands are in **doc 05**.
   to the specific statically-built 3.13. (doc 05)
 - **MCell is built without floating-point contraction** (`mcell/CMakeLists.txt:132-140`), and the
   geometry files are C++23. The geometry files and `bngl_exporter.cpp` and
-  `diffuse_react_event.cpp` also carry per-file flags (`src4/CMakeLists.txt:42-110`): keep them
+  `diffuse_react_event.cpp` also carry per-file flags (`src4/CMakeLists.txt:43-115`): keep them
   when moving files or adding geometry code. Fused
   multiply-add breaks the exact predicates and changes the last bits of volumes, and of
   simulations on ARM64. Walls are joined only through their vertex indices, never by

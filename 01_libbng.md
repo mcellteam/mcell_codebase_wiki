@@ -301,6 +301,13 @@ about not turning bundled static libs like nauty/libbng into shared objects).
     `find_compartment`/`find_compartment_id`, `get_compartments`, `get_parameters`,
     `get_observables`, `get_seed_species`, `get_rxn_rules`, `get_elem_mol_types`;
     `BNG::process_compartments_and_set_orientations(...)`.
+  - **Checkpoints** (doc 04 §3.8), since 2026-12-03:
+    - the next species ID: `SpeciesContainer::get_next_species_id` and `set_next_species_id`
+      (`libbng/bng/species_container.h:191-203`), so that species created during a run get the
+      same IDs after a resume;
+    - a variable-rate rule's position in its table and its rate in force:
+      `RxnRule::get_next_variable_rate_index` and `restore_variable_rate_state`
+      (`libbng/bng/rxn_rule.h:510-518`, `libbng/bng/rxn_rule.cpp:2241-2255`).
 
 ### Notable coupling / gotchas
 
@@ -325,3 +332,13 @@ about not turning bundled static libs like nauty/libbng into shared objects).
    updated on demand (`rxn_container.h:117-201`), and `RxnContainer` must be told
    when new species appear. `BNGEngine::initialize()` must be called if libbng is
    driven directly from `BNGData` output (`bng_engine.h:50-52`).
+9. **Variable rates past a table's last entry** (`RxnRule::update_variable_rxn_rate`,
+   `libbng/bng/rxn_rule.cpp:2202-2238`). Until 2026-12-03, catching up past the last entry read one
+   element beyond the table. A resume after the last entry lost a reaction, and an uninterrupted run
+   could do the same when one update crossed the last two entries. The loop now stops at the last
+   entry (`:2214-2223`).
+10. **`SpeciesContainer::add` marks the wrong species removable** (`libbng/bng/species_container.cpp:45-47`).
+    It sets the flag on `species.back()` before it appends the new species (`:69`). So the species
+    added before a removable one becomes removable, and the new one doesn't. Not fixed
+    (`TODO_open_issues.md` §13.6). MCell's checkpoint restore sets the flags as they were saved
+    (doc 04 §3.8).
