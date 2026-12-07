@@ -520,16 +520,17 @@ different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL p
     3. each file, and the folder, is written to the disk (`fsync`; `sync_tree`, `:126-144`);
     4. an existing folder of that name is renamed to `.old_<name>`, `.tmp_<name>` gets the name, and
        their parent folder is synced;
-    5. `.old_<name>` is deleted. When it cannot be, the save is done all the same: a warning says
-       so and that the next save into the folder deletes it first, and fails if it still cannot
-       (`:277-286`; decision 4A of the third round of 2026-12-07). The rename of step 4 changes
-       only the parent folder, while the delete needs write permission on `.old_<name>` itself:
-       a write-protected checkpoint in a writable parent is moved but not deleted. On NFS, a file
-       that a process of the same machine holds open is renamed to `.nfs<number>` until it is
-       closed, so the folder isn't empty; MCell's own `CheckpointStateReader` holds
-       `simulation_state.bin` open from `load_checkpoint()` to the end of `initialize()`
-       (`libmcell/api/model.cpp:306`). Runs: `checkpoint_logs/old_delete_2026-12-07/` in the build
-       root.
+    5. `.old_<name>` is deleted. When it cannot be, the save is done all the same: a warning says so
+       and that the next save into the folder deletes it first, and fails if it still cannot
+       (`:277-286`; decision 4A of the third round of 2026-12-07; in `save_checkpoint`'s
+       documentation since decision 1A of the fourth round,
+       `libmcell/definition/model.yaml:476-478`). The rename of step 4 changes only the parent
+       folder, while the delete needs write permission on `.old_<name>` itself: a write-protected
+       checkpoint in a writable parent is moved but not deleted. On NFS, a file that a process of
+       the same machine holds open is renamed to `.nfs<number>` until it is closed, so the folder
+       isn't empty; MCell's own `CheckpointStateReader` holds `simulation_state.bin` open from
+       `load_checkpoint()` to the end of `initialize()` (`libmcell/api/model.cpp:306`). Runs:
+       `checkpoint_logs/old_delete_2026-12-07/` in the build root.
 
     So a crash of the process or of the machine leaves under the name the previous checkpoint or
     the new one, complete. `run_utils.get_last_checkpoint_dir` takes only folders whose names start
@@ -590,7 +591,7 @@ different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL p
   library `mcell_xxh64` (§6.10). `xxh64_test` checks it against xxHash's published test vectors
   (test set `xxh64` of `mcell_tests/test_configs/external.toml`).
 - **When a checkpoint is saved** (since step 2 of stage 1, 2026-12-04; the rules are in
-  `schedule_checkpoint`'s documentation, `libmcell/definition/model.yaml:490-586`):
+  `schedule_checkpoint`'s documentation, `libmcell/definition/model.yaml:492-591`):
   - `Model.schedule_checkpoint(N)` (`libmcell/api/model.cpp:911-939`) queues a
     `CustomFunctionCallEvent` that calls `save_checkpoint_func` at the start of iteration N, through
     the scheduler's queue for other threads (`World::schedule_checkpoint_event`,
@@ -614,12 +615,13 @@ different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL p
     written into these checkpoints' `model.py` as one not saved yet. While they are saved, the
     iteration hasn't started (§3.3, `end_event_group`), so another thread's request for it, or its
     `save_checkpoint()`, joins them, while N = 0 asks for the next iteration (in the documentation
-    since decision 3B of the sixth round, `model.yaml:557-559`). A save that raises an error ends
+    since decision 3B of the sixth round, `model.yaml:562-564`). A save that raises an error ends
     the requests of the iteration not saved yet and the group (`EndGroupOnError`, `:231-249`), and
     `handle_next_event` drops its event (§3.3): `run_iterations` raises the error at the start of
     the iteration, and a script that catches it can call `run_iterations` again, which runs the
-    iteration from its start (decision 6A of the third round of 2026-12-07). Before, the group
-    stayed open and the next scheduled save aborted the process (`scheduler.cpp:308`).
+    iteration from its start (decision 6A of the third round of 2026-12-07; in the documentation
+    since decision 1A of the fourth round, `model.yaml:523-526`). Before, the group stayed open and
+    the next scheduled save aborted the process (`scheduler.cpp:308`).
   - `Model.save_checkpoint()` saves at once between calls of `run_iterations`. During an iteration,
     from a callback or another thread, it queues a save that continues the simulation, at the start
     of the first iteration that hasn't started (`model.cpp:883-889`;
@@ -657,7 +659,7 @@ different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL p
     (`model.cpp:306`).
 - **The outputs of a resumed run** (since step 3 of stage 1, 2026-12-07, decisions 2A, 6A and 8A;
   `check_outputs_for_resume` and `change_outputs_for_resume`, `model.cpp:139-240`; the rules are in
-  `load_checkpoint`'s documentation, `model.yaml:587-612`). The run that saved the checkpoint, at
+  `load_checkpoint`'s documentation, `model.yaml:592-617`). The run that saved the checkpoint, at
   iteration T, may have gone on after it and crashed, stopped or finished, in the same folder.
   - **Before anything is written** (`model.cpp:265`), `initialize()` refuses a `Config.seed` other
     than the checkpoint's (until step 5 of the plan), and a count file shorter than at the save,
