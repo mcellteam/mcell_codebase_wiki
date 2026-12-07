@@ -492,10 +492,10 @@ Build-orchestration view (dep internals are covered in the libbng/nfsim docs):
   `:132-140`), and `-DPYTHON_VERSION=…`; linked
   `PRIVATE` into every first-party + bundled target, `mcell_geometry`, `mcell_xxh64` and
   `xxh64_test` included (`:587-596`). The geometry files add per-file flags on top: C++23 and no
-  floating-point contraction. The checkpoint files (`checkpoint_state.cpp`, `xxh64.cpp`) are
-  C++23 too. So do two engine files whose results must not depend on the
+  floating-point contraction. The checkpoint files (`checkpoint_state.cpp`, `checkpoint_files.cpp`,
+  `xxh64.cpp`) are C++23 too. So do two engine files whose results must not depend on the
   platform: no contraction for `bngl_exporter.cpp` and `diffuse_react_event.cpp`
-  (`src4/CMakeLists.txt:43-115`, doc 04 §6.10).
+  (`src4/CMakeLists.txt:44-117`, doc 04 §6.10).
 - **Code-gen at configure time** — flex/bison for the MDL parser/scanner
   (`:306-326`), `version_flags.h` (`:253-292`) and `version.h` (`:330-344`) generation.
 - **Two binary targets:**
@@ -624,7 +624,7 @@ Two families of Python tooling are copied into the build tree (not generated):
     (`0ac2e40c` on `mcell4_dev`, `36d1772a` on `mcell4_nanobind`).
   - **The checkpoint's `model.py` finds its state through its own `__file__`.** Since
     2026-12-03 it calls `model.load_checkpoint(os.path.dirname(os.path.abspath(__file__)))`
-    (`mcell/libmcell/api/python_exporter.cpp:244-250`; doc 04 §3.8). The resume code above
+    (`mcell/libmcell/api/python_exporter.cpp:245-251`; doc 04 §3.8). The resume code above
     imports it with `importlib.util.spec_from_file_location`, which sets `__file__`. Code that
     runs it with `exec` must put `__file__` into the namespace, as test
     `mcell_tests/tests/pymcell4_positive/2531_rxn_rate_set_before_initialize_on_resume` does.

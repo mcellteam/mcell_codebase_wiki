@@ -186,8 +186,10 @@ This is the cross-cutting view; each arrow is detailed in the linked doc.
 - `NB_MODULE(mcell, m)` lives in `api/bindings.cpp`; `api/mcell4_converter.cpp` turns the
   Python `Model` into an MCell4 `World`.
 - **Checkpoints:** `api/python_exporter.cpp` saves a checkpoint's Python files and its
-  `simulation_state.bin`; `Model.load_checkpoint` and `api/mcell4_converter.cpp` restore the
-  state at `initialize()` (doc 04 §3.8).
+  `simulation_state.bin`, into a folder that `src4/checkpoint_files.cpp` names only when it is
+  complete; `Model.load_checkpoint` and `api/mcell4_converter.cpp` restore the state at
+  `initialize()`, which also continues the count files and frames of the run that saved it
+  (doc 04 §3.8).
 
 ### 5.4 Engine bridge: MCell3 ⇄ MCell4 — *in-process converter*  → doc 04
 - On MCell4's MDL path (`mcell -mcell4`), `src4/mcell3_world_converter.cpp` reads the legacy
@@ -230,7 +232,7 @@ annotated class example, and the regeneration/build commands are in **doc 05**.
   to the specific statically-built 3.13. (doc 05)
 - **MCell is built without floating-point contraction** (`mcell/CMakeLists.txt:132-140`), and the
   geometry files are C++23. The geometry files and `bngl_exporter.cpp` and
-  `diffuse_react_event.cpp` also carry per-file flags (`src4/CMakeLists.txt:43-115`): keep them
+  `diffuse_react_event.cpp` also carry per-file flags (`src4/CMakeLists.txt:44-117`): keep them
   when moving files or adding geometry code. Fused
   multiply-add breaks the exact predicates and changes the last bits of volumes, and of
   simulations on ARM64. Walls are joined only through their vertex indices, never by

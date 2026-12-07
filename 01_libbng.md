@@ -259,14 +259,14 @@ about not turning bundled static libs like nauty/libbng into shared objects).
   specific headers (`bng/species.h`, `bng/rxn_container.h`, `bng/cplx.h`,
   `bng/shared_defines.h`).
 
-- **The one subclass:** `src4/simulation_config.h:29`
+- **The one subclass:** `src4/simulation_config.h:32`
   `class SimulationConfig : public BNG::BNGConfig` — MCell extends `BNGConfig`
   with partitioning, RNG, cleanup-periodicity and memory-limit settings. This is
   the sole inheritance from a BNG class.
 
-- **Engine ownership & accessors:** `src4/world.h:251` holds
+- **Engine ownership & accessors:** `src4/world.h:261` holds
   `BNG::BNGEngine bng_engine;`. `World::get_all_species()` and
-  `World::get_all_rxns()` (`world.h:176-180`) forward to the engine. Partitions
+  `World::get_all_rxns()` (`world.h:181-185`) forward to the engine. Partitions
   and events query through these.
 
 - **Most-used BNG symbols** (approx. counts across MCell):
