@@ -58,7 +58,7 @@ CATEGORIES = [ 'constants', 'model', 'simulation_setup', 'subsystem',
                'introspection', 'checkpointing', 'submodules' ]
 ```
 
-`gen.py:2298` (`load_and_generate_data_classes`) loads `<cat>.yaml` for each
+`gen.py:2316` (`load_and_generate_data_classes`) loads `<cat>.yaml` for each
 category, tags every class with its originating file (`value[KEY_CATEGORY] = cat`,
 used by `doc.py` for grouping), and merges everything into one big
 `data_classes` dict that is then handed to `generate_data_classes`.
@@ -74,9 +74,9 @@ What each file defines:
 | `observables.yaml` | `VizOutput`, `CountTerm`, `Count`, `Observables` |
 | `introspection.yaml` | `Molecule`, `Wall`, `WallWallHitInfo`, `Introspection` |
 | `simulation_setup.yaml` | `Config`, `Notifications`, `Warnings` |
-| `constants.yaml` | `constants:` (~25 entries) + `enums:` (14 enums: `Orientation`, `Notification`, `WarningLevel`, `VizMode`, `Shape`, `SurfacePropertyType`, `ExprNodeType`, `RegionNodeType`, `ReactionType`, `MoleculeType`, `BNGSimulationMethod`, `CountOutputFormat`, …) |
+| `constants.yaml` | `constants:` (~25 entries) + `enums:` (13 enums: `Orientation`, `Notification`, `WarningLevel`, `VizMode`, `Shape`, `SurfacePropertyType`, `ExprNodeType`, `RegionNodeType`, `ReactionType`, `MoleculeType`, `BNGSimulationMethod`, `CheckpointTrigger`, `CountOutputFormat`) |
 | `checkpointing.yaml` | `BaseChkptMol`, `ChkptVolMol`, `ChkptSurfMol`, `RngState` |
-| `callbacks.yaml` | `MolWallHitInfo`, `ReactionInfo` (no superclass — POD-ish callback args) |
+| `callbacks.yaml` | `CheckpointInfo`, `MolWallHitInfo`, `ReactionInfo` (no superclass — POD-ish callback args) |
 | `submodules.yaml` | `geometry_utils`, `bngl_utils`, `run_utils`, `data_utils` (`type: submodule`) |
 
 ### 1.2 A class definition
@@ -99,13 +99,13 @@ Top-level keys are class names. Under each (recognized in `gen.py` /
   by the generator.
 
 The four "container" classes `Model`, `Subsystem`, `Instantiation`,
-`Observables` are special-cased throughout (`is_container_class`, `gen.py:337`):
+`Observables` are special-cased throughout (`is_container_class`, `gen.py:347`):
 they derive from `BaseExportClass` rather than `BaseDataClass`.
 
 ### 1.3 An item (attribute) — `name`, `type`, `default`, `doc`, `examples`
 
-The **type syntax** is interpreted by `yaml_type_to_cpp_type` (`gen.py:148`),
-`yaml_type_to_py_type` (`gen.py:216`) and the predicates around them:
+The **type syntax** is interpreted by `yaml_type_to_cpp_type` (`gen.py:154`),
+`yaml_type_to_py_type` (`gen.py:222`) and the predicates around them:
 
 | YAML type | C++ type | Python (.pyi) |
 |---|---|---|
@@ -122,9 +122,9 @@ The **type syntax** is interpreted by `yaml_type_to_cpp_type` (`gen.py:148`),
 | `std::function<…>` | (verbatim) | `Callable` |
 | an enum name | the enum class | the enum |
 
-`default:` semantics (`get_default_or_unset_value`, `gen.py:264`):
+`default:` semantics (`get_default_or_unset_value`, `gen.py:270`):
 - **absent** → the attribute is a *required* constructor argument
-  (`check_semantics` will throw if it is not set, `gen.py:875`).
+  (`check_semantics` will throw if it is not set, `gen.py:885`).
 - `default: unset` → the per-type sentinel: `FLT_UNSET`, `INT_UNSET`,
   `STR_UNSET`, `nullptr`, `Orientation::NOT_SET`, etc. (`constants.py:112-123`).
 - `default: empty` → empty container (`std::vector<…>()` / `std::map<…>()`).
@@ -136,7 +136,7 @@ The **type syntax** is interpreted by `yaml_type_to_cpp_type` (`gen.py:148`),
 `name`, optional `return_type` (void if absent), optional `is_const: true`,
 optional `params:` (each param has `name`/`type`/`default`/`doc`), and `doc`.
 **Overloads** are expressed as multiple list entries with the same `name` but
-different param types; the generator detects them (`is_overloaded`, `gen.py:1356`)
+different param types; the generator detects them (`is_overloaded`, `gen.py:1366`)
 and emits `py::overload_cast<…>` casts in the nanobind binding (`py::` is an alias
 for `nanobind`, so this resolves to `nb::overload_cast`).
 
@@ -146,6 +146,15 @@ for `nanobind`, so this resolves to `nb::overload_cast`).
 `constants:` — list of `{name, type, value, doc?}` where `value` can be a literal,
 a C macro (`INT32_MAX`, `FLT_MAX`), or a named C++ global (e.g. `AllMolecules`,
 defined in `api/globals.cpp` — see §3).
+
+**C++ names that differ from the Python names.** A name that can't be a C++ identifier gets a
+trailing `_` in C++ only: `CPP_RESERVED_IDS` (`gen.py:44`) holds `union`, a C++ keyword (for a
+method's name; no method has it today), and since 2026-12-07 `SIGUSR1`, `SIGUSR2` and `SIGALRM`,
+macros of `<signal.h>` that are values of the enum `CheckpointTrigger` (doc 04 §3.8).
+`rename_cpp_reserved_id` (`gen.py:46-50`) renames them in method declarations and bindings
+(`:571`, `:1421`), in an enum's definition and `operator<<` (`:1749`, `:1764`), in its binding and
+module attributes (`:1854`, `:1861`), and in a default value of an enum type (`:279-282`). Python
+keeps the names: `m.CheckpointTrigger.SIGUSR1` is `CheckpointTrigger::SIGUSR1_` in C++.
 
 ### 1.6 Annotated example — `Species` (subsystem.yaml:298)
 
@@ -181,20 +190,20 @@ Species:
 This one class produces the files listed in §1.7. Because `Species` has
 `superclass: Complex`, `GenSpecies` inherits `Complex`'s items (`name`,
 `elementary_molecules`, `orientation`, `compartment_name`) — those are marked
-`inherited` internally (`inherit_from_superclasses`, `gen.py:1654`) and passed to
+`inherited` internally (`inherit_from_superclasses`, `gen.py:1664`) and passed to
 the `Complex` base constructor (see the generated `SPECIES_CTOR()` macro below).
 
 ### 1.7 What each YAML class generates
 
-For class `X` (`generate_class_files`, `gen.py:1696`):
+For class `X` (`generate_class_files`, `gen.py:1706`):
 
 | Output | Generated by | Contents |
 |---|---|---|
-| `generated/gen_x.h` | `generate_class_header` (`gen.py:790`) | `#define X_CTOR()` macro, `class GenX { … }` (attributes + virtual getters/setters + pure-virtual methods + `copy`/`deepcopy`/`__eq__`/`to_str` decls; after `Model.initialize()` a setter refuses the change, naming the object through `BaseDataClass::get_object_description`, `mcell/libmcell/api/base_data_class.h:56`, which `set_name` uses too), forward decl `class X;`, and the `void define_pybinding_X(py::module_&)` declaration. |
-| `generated/gen_x.cpp` | `generate_class_implementation_and_bindings` (`gen.py:1605`) | `GenX::check_semantics`, `set_initialized`, `set_all_attributes_as_default_or_unset`, `copy_x`/`deepcopy_x`, `__eq__`/`eq_nonarray_attributes`, `to_str`, the `define_pybinding_X` **nanobind binding** body, and `export_to_python` (for Python-script export). |
-| `work/x.h` (template) | `generate_class_template` (`gen.py:844`) | A *starter* `class X : public GenX` for new classes — copied by hand into `api/` the first time, never overwritten there. |
+| `generated/gen_x.h` | `generate_class_header` (`gen.py:800`) | `#define X_CTOR()` macro, `class GenX { … }` (attributes + virtual getters/setters + pure-virtual methods + `copy`/`deepcopy`/`__eq__`/`to_str` decls; after `Model.initialize()` a setter refuses the change, naming the object through `BaseDataClass::get_object_description`, `mcell/libmcell/api/base_data_class.h:56`, which `set_name` uses too), forward decl `class X;`, and the `void define_pybinding_X(py::module_&)` declaration. |
+| `generated/gen_x.cpp` | `generate_class_implementation_and_bindings` (`gen.py:1615`) | `GenX::check_semantics`, `set_initialized`, `set_all_attributes_as_default_or_unset`, `copy_x`/`deepcopy_x`, `__eq__`/`eq_nonarray_attributes`, `to_str`, the `define_pybinding_X` **nanobind binding** body, and `export_to_python` (for Python-script export). |
+| `work/x.h` (template) | `generate_class_template` (`gen.py:854`) | A *starter* `class X : public GenX` for new classes — copied by hand into `api/` the first time, never overwritten there. |
 
-The nanobind binding body (`write_pybind11_bindings`, `gen.py:1451` — the
+The nanobind binding body (`write_pybind11_bindings`, `gen.py:1461` — the
 generator function keeps its historical name) emits, for a data class:
 `py::class_<X, Superclass>(m,"X", doc)` (the `py::` namespace is an alias for
 `nanobind`; **no `shared_ptr<X>` holder** — nanobind infers it from
@@ -202,10 +211,10 @@ generator function keeps its historical name) emits, for a data class:
 defaults), then `__copy__`/`__deepcopy__`/`__str__`/`__eq__`/`dump`/`check_semantics`,
 then one `.def(...)` per declared method, then `.def_prop_rw("attr", &X::get_attr,
 &X::set_attr)` per attribute. The function returns `void`
-(`write_define_binding_decl`, `gen.py:705`) — nanobind's `class_<X, Base>` does
+(`write_define_binding_decl`, `gen.py:715`) — nanobind's `class_<X, Base>` does
 not slice to `class_<X>` the way pybind11's did, and the return value is unused.
 
-List attributes get **`py::rv_policy::reference_internal`** (`gen.py:1566`). Their
+List attributes get **`py::rv_policy::reference_internal`** (`gen.py:1576`). Their
 getters return a reference to the member vector and the vector types are opaque
 (`VectorFloat`, …), so Python receives a live view: in-place changes such as
 `release_site.location[1] = 0.25` reach the object, and the view keeps its owner
@@ -216,11 +225,11 @@ the view pointed to freed memory (garbage, or another molecule's position).
 nanobind-specific emission (all in `write_pybind11_bindings` / its helpers; details
 in `06_*.md` §11.5):
 - **`.none()`** is appended to every nullable (object/`py::object`) `py::arg`
-  (`arg_none_suffix`, `gen.py:1405`) — nanobind rejects `None` for such args otherwise.
+  (`arg_none_suffix`, `gen.py:1415`) — nanobind rejects `None` for such args otherwise.
 - Classes that derive (transitively) from a `std::enable_shared_from_this` base are
   constructed via a **`py::new_` make-shared factory** instead of `py::init`
   (`use_factory`, the `g_esft_classes` closure computed by `set_global_esft_classes`,
-  `gen.py:1477-1506`) — otherwise `shared_from_this()` throws `bad_weak_ptr`. The
+  `gen.py:1487-1516`) — otherwise `shared_from_this()` throws `bad_weak_ptr`. The
   closure is `Region`/`CountTerm`/`ComponentType`/`ElementaryMoleculeType` **plus**
   their subclasses `GeometryObject`/`SurfaceRegion`.
 - enums are bound `py::enum_<E>(m,"E", py::is_arithmetic())` with **no
@@ -233,12 +242,12 @@ in `06_*.md` §11.5):
 
 | Output | Generated by | Contents |
 |---|---|---|
-| `generated/gen_constants.h` / `.cpp` | `generate_constants_and_enums` (`gen.py:1889`) | `const` definitions and `enum class` definitions (+ `operator<<`), and `define_pybinding_constants` / `define_pybinding_enums`. |
-| `generated/gen_names.h` | `generate_names_header` (`gen.py:2114`) | `const char* const NAME_…`, `CLASS_…`, `ENUM_…`, `EV_…`, `CV_…` string constants for every class/attr/enum/value/constant — used by the hand-written converters. |
-| `generated/gen_vectors_make_opaque.h` | `generate_vector_bindings` (`gen.py:1930`) | `NB_MAKE_OPAQUE(std::vector<…>)` for every `List[…]` type used (nanobind's analogue of `PYBIND11_MAKE_OPAQUE`; still required so `bind_vector` wins over the `stl/vector.h` caster). Included from `api_common.h:37` *before* any `std::vector` use so the containers are opaque (mutable from Python). |
+| `generated/gen_constants.h` / `.cpp` | `generate_constants_and_enums` (`gen.py:1899`) | `const` definitions and `enum class` definitions (+ `operator<<`), and `define_pybinding_constants` / `define_pybinding_enums`. |
+| `generated/gen_names.h` | `generate_names_header` (`gen.py:2132`) | `const char* const NAME_…`, `CLASS_…`, `ENUM_…`, `EV_…`, `CV_…` string constants for every class/attr/enum/value/constant — used by the hand-written converters. |
+| `generated/gen_vectors_make_opaque.h` | `generate_vector_bindings` (`gen.py:1940`) | `NB_MAKE_OPAQUE(std::vector<…>)` for every `List[…]` type used (nanobind's analogue of `PYBIND11_MAKE_OPAQUE`; still required so `bind_vector` wins over the `stl/vector.h` caster). Included from `api_common.h:37` *before* any `std::vector` use so the containers are opaque (mutable from Python). A list of enum values (`List[CheckpointTrigger]`, since 2026-12-07) declares its enum as `enum class CheckpointTrigger;`, a complete type with `int` as its underlying type, as `gen_constants.h` defines it (`gen.py:1977-1981`); `gen_vectors_bind.cpp` includes `gen_constants.h` for it (`:2001-2003`). |
 | `generated/gen_vectors_bind.cpp` | same | `gen_vectors_bind(py::module_&)`: `py::bind_vector<…>(m,"VectorX")`. (nanobind's `bind_vector` accepts any Python sequence directly, so the pybind11 `implicitly_convertible` from `list`/`tuple`/numpy is no longer emitted; numpy interop is a remaining follow-up.) |
-| `generated/mcell.pyi` | `generate_pyi_file` (`gen.py:2233`) | The **Python type stub**: forward `class X(): pass` decls, `Vec3`/`Vec2`, each enum as a `class(Enum)`, the constants, then per-class `__init__` signatures + method stubs (`generate_pyi_class`, `gen.py:2154`). Imported by IDEs / type-checkers for `import mcell`. |
-| `documentation/generated/*.rst` + `api.rst` | `doc.py:generate_documentation` (`gen.py:2330` → `doc.py:135`) | One RST per category plus an `api.rst` toctree; attributes/methods/enums/constants rendered with their docs and example links. |
+| `generated/mcell.pyi` | `generate_pyi_file` (`gen.py:2251`) | The **Python type stub**: forward `class X(): pass` decls, `Vec3`/`Vec2`, each enum as a `class(Enum)`, the constants, then per-class `__init__` signatures + method stubs (`generate_pyi_class`, `gen.py:2172`). Imported by IDEs / type-checkers for `import mcell`. |
+| `documentation/generated/*.rst` + `api.rst` | `doc.py:generate_documentation` (`gen.py:2348` → `doc.py:135`) | One RST per category plus an `api.rst` toctree; attributes/methods/enums/constants rendered with their docs and example links. |
 
 ## 2. How `gen.py` runs & the regeneration command
 
@@ -258,7 +267,7 @@ python3 gen.py          # or:  python3 gen.py -v   (verbose)
 ```
 
 Outputs land in `../generated/` (and `../work/` for the class templates,
-`../documentation/generated/` for RST). `main` (`gen.py:2332`) just sets
+`../documentation/generated/` for RST). `main` (`gen.py:2350`) just sets
 `VERBOSE` from `-v` and calls `load_and_generate_data_classes`. Requires `pyyaml`
 (provided by the `mcell_python` venv, §7). After regeneration, new generated
 `.cpp` files must be added to `libmcell/CMakeLists.txt` `SOURCE_FILES`, the new
@@ -279,7 +288,7 @@ public:
 
 `GenX` (generated) holds the data members, getters/setters, equality, copy,
 `to_str`, and `export_to_python`, and declares the API methods **pure virtual**
-(`= 0`, `gen.py:588`). `X` (hand-written, in `api/`) supplies the implementations
+(`= 0`, `gen.py:598`). `X` (hand-written, in `api/`) supplies the implementations
 and any custom validation. The generated `X_CTOR()` macro
 (`gen_species.h:27-56`) is what wires it together — it sets `class_name`, assigns
 each attribute, then calls `postprocess_in_ctor()` and `check_semantics()`:
@@ -315,7 +324,7 @@ Supporting hand-written infrastructure:
 - **`api/bindings.cpp`** — hand-written nanobind for the non-generated value types
   `Vec3`/`Vec2`/`IVec3` (`define_pybinding_Vec3` etc.), plus the `check_ctrl_c`
   signal helper. (Note: the `NB_MODULE` macro is *also* here at
-  `bindings.cpp:176` — see §4.)
+  `bindings.cpp:177` — see §4.)
 - **`api/exports.cpp`** — the module-entry shim compiled into the `.so` (§4).
 - **`api/base_*_class.h`** — `BaseDataClass`, `BaseIntrospectionClass`,
   `BaseExportClass`: the roots that `GenX` derives from depending on `superclass`.
@@ -340,9 +349,9 @@ header-only, `mcell4_so` also links `nanobind-static` *after* `libmcell`
 `api/exports.cpp` is a deliberate workaround (`exports.cpp:1`): it just declares
 `extern "C" void PyInit_mcell();` and references it from a static initializer so
 the linker keeps the symbol exported from the static lib into the shared module.
-The real `NB_MODULE(mcell, m)` entry point lives in **`api/bindings.cpp:176`**,
+The real `NB_MODULE(mcell, m)` entry point lives in **`api/bindings.cpp:177`**,
 which is where every `define_pybinding_*` is called in dependency order
-(`bindings.cpp:176-242`):
+(`bindings.cpp:177-244`):
 
 ```cpp
 NB_MODULE(mcell, m) {

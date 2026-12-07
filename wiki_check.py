@@ -65,7 +65,7 @@ RULES = [
     ("mcell", r"^src/",                           ["04", "00"], "MCell3 legacy path"),
     ("mcell", r"^libmcell/definition/|(^|/)gen\.py$|(^|/)constants\.py$|(^|/)doc\.py$",
                                                   ["05", "00"], "Python-API codegen"),
-    ("mcell", r"^libmcell/api/(python_exporter|mcell4_converter|model|checkpoint_signals)\.(h|cpp)$",
+    ("mcell", r"^libmcell/api/(python_exporter|mcell4_converter|model|checkpoint_signals|checkpoint_info|callbacks)\.(h|cpp)$",
                                                   ["05", "04"], "checkpoint save and restore"),
     ("mcell", r"^libmcell/(api|generated)/",      ["05"],       "Python API classes/bindings"),
     ("mcell", r"^libmcell/",                      ["05"],       "Python API layer"),

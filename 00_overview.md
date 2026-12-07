@@ -187,7 +187,8 @@ This is the cross-cutting view; each arrow is detailed in the linked doc.
   Python `Model` into an MCell4 `World`.
 - **Checkpoints:** `api/python_exporter.cpp` saves a checkpoint's Python files and its
   `simulation_state.bin`, into a folder that `src4/checkpoint_files.cpp` names only when it is
-  complete; `Model.load_checkpoint` and `api/mcell4_converter.cpp` restore the state at
+  complete; functions registered with `Model.register_checkpoint_callback` add their own files
+  before it is named; `Model.load_checkpoint` and `api/mcell4_converter.cpp` restore the state at
   `initialize()`, which also continues the count files and frames of the run that saved it
   (doc 04 §3.8).
 
