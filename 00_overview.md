@@ -6,7 +6,7 @@
 > the entire tree each time.
 >
 > **Project root (`$ROOT`):** the MCell build root — the parent of this `mcell_codebase_wiki/`
-> folder. All source citations below are relative to it (e.g. `mcell/src4/world.h:121`); see
+> folder. All source citations below are relative to it (e.g. `mcell/src4/world.h:126`); see
 > `CLAUDE.md` §"`$ROOT`" for how to resolve it on your machine.
 > This root holds the MCell source (`mcell/`) **and** its sibling dependency repos
 > (`libbng/`, `nfsim/`, `nfsimCInterface/`), plus the build orchestrator
@@ -189,8 +189,9 @@ This is the cross-cutting view; each arrow is detailed in the linked doc.
   `simulation_state.bin`, into a folder that `src4/checkpoint_files.cpp` names only when it is
   complete; functions registered with `Model.register_checkpoint_callback` add their own files
   before it is named; `Model.load_checkpoint` and `api/mcell4_converter.cpp` restore the state at
-  `initialize()`, which also continues the count files and frames of the run that saved it
-  (doc 04 §3.8).
+  `initialize()`, which also continues the count files and frames of the run that saved it and
+  asks again for the checkpoints it hadn't saved yet. The checkpoint's own `model.py` resumes
+  through the hooks of the model's `customization.py` (doc 04 §3.8).
 
 ### 5.4 Engine bridge: MCell3 ⇄ MCell4 — *in-process converter*  → doc 04
 - On MCell4's MDL path (`mcell -mcell4`), `src4/mcell3_world_converter.cpp` reads the legacy

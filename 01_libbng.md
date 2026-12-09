@@ -264,9 +264,9 @@ about not turning bundled static libs like nauty/libbng into shared objects).
   with partitioning, RNG, cleanup-periodicity and memory-limit settings. This is
   the sole inheritance from a BNG class.
 
-- **Engine ownership & accessors:** `src4/world.h:266` holds
+- **Engine ownership & accessors:** `src4/world.h:271` holds
   `BNG::BNGEngine bng_engine;`. `World::get_all_species()` and
-  `World::get_all_rxns()` (`world.h:181-185`) forward to the engine. Partitions
+  `World::get_all_rxns()` (`world.h:186-190`) forward to the engine. Partitions
   and events query through these.
 
 - **Most-used BNG symbols** (approx. counts across MCell):

@@ -611,7 +611,9 @@ Two families of Python tooling are copied into the build tree (not generated):
     (`mcell/utils/data_model_to_pymcell/mcell4_generator.cpp:1288`) wraps the
     "initialization and execution" section in `if __name__ != '__mp_main__':` (`:1384`).
     That section is the `custom_init_and_run` hook, or `initialize()` → checkpoint
-    scheduling → `run_iterations()` → `end_simulation()`. The guard exists so that
+    scheduling → `run_iterations()` → `end_simulation()`. On `mcell4_nanobind` since
+    2026-12-09 it first registers `custom_save_checkpoint` when `customization.py` defines it
+    (`:1386-1391`; doc 04 §3.8, "The resume"). The guard exists so that
     `customization.py` can couple MCell to an external simulator (e.g. NEURON) through
     `multiprocessing`. A child started with the `spawn` method (the default on macOS and
     Windows) re-imports the main script as `__mp_main__`. Without the guard, the child
@@ -625,18 +627,21 @@ Two families of Python tooling are copied into the build tree (not generated):
     after the fix below).
   - **The checkpoint-resume code is guarded the same way.** It is emitted above the run block
     (`mcell4_generator.cpp:1338`, text from `get_resume_from_checkpoint_code()`,
-    `mcell/libmcell/api/python_export_constants.cpp:53`). Until it was guarded, a `spawn`
+    `mcell/libmcell/api/python_export_constants.cpp:54`). Until it was guarded, a `spawn`
     worker started after a checkpoint was written found that checkpoint and resumed the
     simulation from it instead of doing its task. Fixed in `a972bce4` on `mcell4_dev`,
     cherry-picked to `mcell4_nanobind` as `a62d7233`. Regression test:
     `mcell_tests/tests/data_model_pymcell4/0830_customization_spawn_after_checkpoint`
     (`0ac2e40c` on `mcell4_dev`, `36d1772a` on `mcell4_nanobind`).
   - **The checkpoint's `model.py` finds its state through its own `__file__`.** Since
-    2026-12-03 it calls `model.load_checkpoint(os.path.dirname(os.path.abspath(__file__)))`
-    (`mcell/libmcell/api/python_exporter.cpp:245-251`; doc 04 §3.8). The resume code above
-    imports it with `importlib.util.spec_from_file_location`, which sets `__file__`. Code that
-    runs it with `exec` must put `__file__` into the namespace, as test
-    `mcell_tests/tests/pymcell4_positive/2531_rxn_rate_set_before_initialize_on_resume` does.
+    2026-12-03 it calls `model.load_checkpoint(os.path.dirname(os.path.abspath(__file__)))`;
+    since 2026-12-09 in its resume section, which then resumes through the model's
+    `customization.py` (`mcell/libmcell/api/python_export_constants.cpp:96-154`, written by
+    `mcell/libmcell/api/python_exporter.cpp:253-257`; doc 04 §3.8, "The resume"). The resume
+    code above imports it with `importlib.util.spec_from_file_location`, which sets `__file__`.
+    Code that runs it with `exec` must put `__file__` into the namespace. Test
+    `mcell_tests/tests/pymcell4_positive/2531_rxn_rate_set_before_initialize_on_resume` runs it
+    that way up to its resume section and calls `load_checkpoint` itself.
   - **The resume code keeps `sys.path` a list.** It drops the model directory from
     `sys.path` with `m.run_utils.remove_cwd()` (`mcell/libmcell/api/run_utils.cpp:77`), which
     returns an `mcell.VectorStr` because every `List[…]` type is bound as an opaque vector
@@ -646,8 +651,13 @@ Two families of Python tooling are copied into the build tree (not generated):
     `mcell4_nanobind`, cherry-picked to `mcell4_dev` as `575328ae`. Regression test:
     `mcell_tests/tests/data_model_pymcell4/0840_customization_spawn_after_resume`
     (`3b0159db` on `mcell4_nanobind`, `ecbd4f69` on `mcell4_dev`). `model.py` files generated
-    before the fix, and hand-written copies of the resume code (19 `model.py` files in
-    `mcell_tests`), keep the old line.
+    before the fix keep the old line. On `mcell4_nanobind`, the 22 stored copies of the resume
+    code got the new line on 2026-12-09: 19 `model.py` files in `mcell_tests` and 3 in
+    `mcell_tests_private`.
+  - **The checkpoint's `model.py` appends the current folder to `sys.path` again** (since
+    2026-12-09) before it calls the hooks of `customization.py`, so that they, and processes
+    they start with `spawn`, can import the model's modules: the worker that 0840's
+    `custom_resume_and_run` starts imports `customization` through it.
 
 These are referenced here at pointer level; they are downstream consumers of the
 generated API, not part of the codegen/module-build path.
