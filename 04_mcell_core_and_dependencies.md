@@ -522,6 +522,10 @@ different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL p
   (`Model.schedule_checkpoint`, `Model.save_checkpoint`).
   - **The definitions:** `subsystem.py`, `geometry.py`, `instantiation.py`, `observables.py` and
     `model.py` (`PythonExporter::save_checkpoint`, `libmcell/api/python_exporter.cpp:57-87`).
+    - A species is written by its name, as a declaration that the resumed model parses; one made
+      from `elementary_molecules` without a name is written under its BNGL string; its
+      `compartment_name` is written when it is set (`Species::export_to_python`,
+      `libmcell/api/species.cpp:50-95`; since the end of stage 1, 2026-12-14, TODO §13.17).
   - **The state:** `simulation_state.bin`, written last because it holds the checksums of the five
     Python files (`:84-86`).
   - **The folder gets its name only when it is complete** (since step 3 of stage 1, 2026-12-07,
