@@ -753,8 +753,8 @@ different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL p
   - Since the end of stage 1 (2026-12-14, TODO §13.18) it then points each species' molecule type
     that has no values set at the list's molecule type of that name when that one has values
     (`Subsystem::link_species_to_listed_elementary_molecule_types`,
-    `libmcell/api/subsystem.cpp:139-162`, called at `model.cpp:1353-1354`): the half of
-    `initialize()`'s rule by name that keeps the list's type whole (`subsystem.cpp:112-119`). A
+    `libmcell/api/subsystem.cpp:171-194`, called at `model.cpp:1353-1354`): the half of
+    `initialize()`'s rule by name that keeps the list's type whole (`subsystem.cpp:138-145`). A
     checkpoint writes its species by name, and the parse of a name gives molecule types without
     values, so a value set through `model.find_species('a').elementary_molecules[0].elementary_molecule_type`
     before `initialize()` is set on the list's type, as one set through
@@ -814,7 +814,7 @@ different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL p
   - **`find_elementary_molecule_type`** (`Subsystem`, which `Model` inherits; since 2A of that round):
     the list's molecule type of that name, else one of that name among the molecule types of the
     simple species (`libmcell/api/subsystem.cpp:44-65`), which `initialize()` adds to the list
-    (`unify_and_register_elementary_molecule_types`, `:68-136`); else `None`. It matches the
+    (`unify_and_register_elementary_molecule_types`, `:94-168`); else `None`. It matches the
     molecule type's name, not the species' name: a species `C@CP` (a simple name with a
     compartment) is found under `C`. A complex species, e.g. `B(s)`, isn't searched. Exported
     without BNGL, a molecule without components is a
@@ -824,6 +824,12 @@ different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL p
     the types loaded from `model.bngl`, and `find_species('A')` returns `None` until `initialize()`
     (found in step 6). `find_elementary_molecule_type('A')` finds A both ways now (test
     `data_model_pymcell4/0860`). Documented in `libmcell/definition/subsystem.yaml:662-667`.
+    Since the end of stage 1 (2026-12-14, TODO §13.19), `initialize()` replaces a list type
+    without values by a species' type with values only when both have the same components;
+    otherwise it raises a `ValueError` that shows both definitions and says to set the values
+    through this method (`subsystem.cpp:150-155`, test `nutmeg4_pymcell4/2795`). Before, a simple
+    species `Species('A', diffusion_constant_3d = …)` replaced a list type `A(b)` from a BNGL file
+    without `MCELL_DIFFUSION_CONSTANT_3D_A`, and the component `b` was lost without a message.
   - A resumed script that asks again for a request that `initialize()` made again has it twice: the
     folder is saved once, with both triggers, and the earlier checkpoints record both requests.
     `schedule_checkpoint`'s documentation says so since decision 4A of that round
