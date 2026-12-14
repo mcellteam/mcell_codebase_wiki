@@ -731,7 +731,7 @@ different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL p
     moved the requests that other threads queued into it (`src4/scheduler.h:182-187`). A request for
     the iteration being saved is gone from the calendar by then, as `save_checkpoint_func` took it
     (above).
-- **The load:** `Model.load_checkpoint(dir)` (`libmcell/api/model.cpp:1306-1355`), before
+- **The load:** `Model.load_checkpoint(dir)` (`libmcell/api/model.cpp:1306-1357`), before
   `initialize()`.
   - It refuses a call after `initialize()`, a second call, a folder without `simulation_state.bin`
     (pointing to the checkpoint's own `model.py` when the folder has the older format's
@@ -750,10 +750,19 @@ different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL p
   - It sets `config.initial_iteration` and `config.initial_time`, keeps the folder as it was given
     (`Model::checkpoint_dir`, `libmcell/api/model.h:257-258`), for the messages of `initialize()`,
     and keeps the saved numbers of callbacks for the warning of "The resume" (`model.cpp:1348-1351`).
+  - Since the end of stage 1 (2026-12-14, TODO §13.18) it then points each species' molecule type
+    that has no values set at the list's molecule type of that name when that one has values
+    (`Subsystem::link_species_to_listed_elementary_molecule_types`,
+    `libmcell/api/subsystem.cpp:139-162`, called at `model.cpp:1353-1354`): the half of
+    `initialize()`'s rule by name that keeps the list's type whole (`subsystem.cpp:112-119`). A
+    checkpoint writes its species by name, and the parse of a name gives molecule types without
+    values, so a value set through `model.find_species('a').elementary_molecules[0].elementary_molecule_type`
+    before `initialize()` is set on the list's type, as one set through
+    `find_elementary_molecule_type` is (test `pymcell4_positive/2738`).
   - Since step 5 of stage 1 (2026-12-08) it then records the model as it finds it
-    (`record_model_at_load_checkpoint`, `model.cpp:1512-1534`; `Model::CheckpointModelRecord`,
+    (`record_model_at_load_checkpoint`, `model.cpp:1514-1536`; `Model::CheckpointModelRecord`,
     `model.h:277-301`) and marks the objects that a resumed model keeps
-    (`mark_objects_kept_from_checkpoint`, `model.cpp:1537-1632`); see the next item.
+    (`mark_objects_kept_from_checkpoint`, `model.cpp:1539-1634`); see the next item.
   - `initialize()` refuses changes to those two values, and the older format's
     `Model.checkpointed_molecules` or `Config.initial_rng_state` together with a loaded checkpoint
     (`model.cpp:475-487`).
@@ -796,11 +805,12 @@ different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL p
     (`libmcell/api/python_export_constants.h:171-201`), written by `generate_customization_template`
     (`mcell4_generator.cpp:1456-1459`) only when the folder has no `customization.py`. Both
     templates set D through `model.find_elementary_molecule_type('a')` (`python_export_constants.cpp:203-206`,
-    `:242-245`; the fresh-run one since decision 2A of the second round of 2026-12-09), not through
-    the species' own molecule type, a change of which makes `initialize()` raise `ValueError` on a
-    resume (TODO §13.18). The template of
-    `custom_save_checkpoint` says that `info` is an `m.CheckpointInfo` and names its items (1A of
-    that round, `python_export_constants.h:194-195`).
+    `:242-245`; the fresh-run one since decision 2A of the second round of 2026-12-09). On a
+    resume, a change through the species' own molecule type made `initialize()` raise `ValueError`
+    until the end of stage 1, when `load_checkpoint()` began to give the species the list's types
+    ("The load", above; TODO §13.18). The template of `custom_save_checkpoint` says that `info` is
+    an `m.CheckpointInfo` and names its items (1A of that round,
+    `python_export_constants.h:194-195`).
   - **`find_elementary_molecule_type`** (`Subsystem`, which `Model` inherits; since 2A of that round):
     the list's molecule type of that name, else one of that name among the molecule types of the
     simple species (`libmcell/api/subsystem.cpp:44-65`), which `initialize()` adds to the list
@@ -846,7 +856,7 @@ different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL p
       themselves.
     - `Model` is not a `BaseDataClass`. It refuses replacing `config`, `geometry_objects` or
       `surface_classes` (`model.h:175-227`), `add_geometry_object` and `add_surface_class`
-      (`model.cpp:1765-1785`), and `add_instantiation` or `add_subsystem` that bring geometry
+      (`model.cpp:1767-1787`), and `add_instantiation` or `add_subsystem` that bring geometry
       objects or surface classes (`:78-101`).
     - The messages name the value, then give the rule (`MSG_RESUMED_MODEL_KEEPS`,
       `base_data_class.h:22-26`): "Value 'time_step' of Config cannot be set after
@@ -854,7 +864,7 @@ different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL p
       classes, surface grid density and species names." The refusals for rules give advice
       instead: set the rate to 0 and add a new rule.
     - `initialize()` clears the marks once it has set the objects initialized
-      (`clear_checkpoint_marks`, `model.cpp:1635-1642`, at `:527`). The setters then refuse with
+      (`clear_checkpoint_marks`, `model.cpp:1637-1644`, at `:527`). The setters then refuse with
       the messages of a model that loaded no checkpoint; objects that the model doesn't use, and
       so aren't set initialized, such as a surface class that no geometry names, behave as on a
       fresh model.
@@ -864,14 +874,14 @@ different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL p
     their walls and surface classes; the initial surface releases of the object and of its regions,
     which `initial_surface_releases.append(…)` changes, since decision 4A of the third round), of
     each surface class (its pattern with the orientation, type, concentration and properties), and
-    of each rule's reactants (`KeptValuesHash` and the checksum functions, `model.cpp:1385-1506`).
-    `initialize()` compares them by position (`check_kept_values_for_resume`, `:1719-1750`, at
+    of each rule's reactants (`KeptValuesHash` and the checksum functions, `model.cpp:1387-1508`).
+    `initialize()` compares them by position (`check_kept_values_for_resume`, `:1721-1752`, at
     `:489`): "The geometry of GeometryObject box was changed after Model.load_checkpoint(). A resumed
     model keeps …". It compares the model with itself at `load_checkpoint()`, not with the
     checkpoint, so the format doesn't change. Another number of geometry objects or surface classes
     is refused by the restore.
   - **Rules** (9A): the checkpoint's rules stay, in their order, and new rules come after them
-    (`check_reaction_rules_for_resume`, `model.cpp:1684-1716`, at `:488`), because the restore finds
+    (`check_reaction_rules_for_resume`, `model.cpp:1686-1718`, at `:488`), because the restore finds
     saved variable rates by BNG rule number, and a reaction class orders its pathways by it. Products
     may change: nothing restored depends on them. Each new unimolecular rule redraws the unimolecular
     reaction times of the restored molecules it applies to (`World::reset_unimol_rxn_times`).
@@ -891,7 +901,7 @@ different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL p
     a rule reversible or irreversible, which only a script that builds the model itself can set,
     would build the rule without its reverse reaction or with it. Before anything is converted,
     `initialize()` refuses it (decision 3A of the third round; `check_reaction_rules_for_resume`,
-    `model.cpp:1702-1715`): "ReactionRule a_to_b was made reversible after it was created. A resumed
+    `model.cpp:1704-1717`): "ReactionRule a_to_b was made reversible after it was created. A resumed
     model builds the checkpoint's reaction rules with the rates they were created with, as the
     checkpoint's files create them. Create it with its reverse rate." Before, such a resume was
     accepted without the reverse reaction.
