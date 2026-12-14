@@ -926,11 +926,14 @@ different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL p
     written (`model.cpp:366-388`).
   - **Diffusion** (11A, 16A): D, the custom time step and the custom space step stay settable,
     through `ElementaryMoleculeType`, since a `Species` ignores them after its constructor (TODO
-    §13.14). A molecule whose species couldn't diffuse at the save
-    (`CheckpointMolecule::NOT_DIFFUSING_AT_SAVE`) takes its first step at T when it can now
-    (`mcell4_converter.cpp:2331-2337`). Molecules that need to be scheduled now but aren't in the
-    saved order join it after the saved ones, in ID order, with T as their next step time, as new
-    molecules join it during a run; the ones that no longer need it leave it (`:2412-2448`).
+    §13.14). A molecule type with both steps set uses the time step, without a message
+    (`libmcell/api/bng_converter.cpp:131-135`), so a change from a custom time step to a custom space
+    step sets `custom_time_step = m.FLT_UNSET` first (TODO §13.23; test `2739`). A molecule whose
+    species couldn't diffuse at the save (`CheckpointMolecule::NOT_DIFFUSING_AT_SAVE`) takes its
+    first step at T when it can now (`mcell4_converter.cpp:2331-2337`). Molecules that need to be
+    scheduled now but aren't in the saved order join it after the saved ones, in ID order, with T as
+    their next step time, as new molecules join it during a run; the ones that no longer need it
+    leave it (`:2412-2448`).
   - **`Config`** (6A, 7A): new partition sizes apply, since the restore computes each volume
     molecule's subpartition from its position; a volume molecule outside the new partition is
     refused, as leaving the partition is fatal during a run. The other physics fields apply from T.
@@ -1059,6 +1062,17 @@ different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL p
     shuffles (`2710`), molecule IDs (`2711`), a rate changed between `run_iterations` calls (`2712`),
     BNGL species IDs (`2713`), a concentration clamp (`2714`), and variable rates past the last entry
     (`2715`).
+  - `pymcell4_positive/2739_resume_exact_molecules_past_t_custom_steps` (decisions 1A and 2A of
+    2026-12-14) has volume and surface molecules of species whose custom time step is 5 iterations,
+    and counts and frames every 20 iterations:
+    - its checkpoint at T = 33, inside one `run_iterations` call, holds them past T, as the molecule
+      records of `simulation_state.bin` show: at 35, or at their pending unimolecular reaction if it
+      comes first; the resume through the checkpoint's `model.py` is still byte-identical;
+    - the same run split at 33 by two `run_iterations` calls saves no molecule past T, its resume is
+      byte-identical to it, and its frames after T differ;
+    - three resumes through `load_checkpoint` set nothing, a custom time step or a custom space step
+      on the molecule types of the two species, and stop at a checkpoint of iteration 44; every
+      molecule of the two species must be at its next step for the time step in force.
   - `pymcell4_positive/2717_resume_exact_paired_mols_vertex_moves` pairs two surface molecules on two
     boxes and moves vertices after the resume, so it resumes through `load_checkpoint` in its own
     model instead of the checkpoint's `model.py`. The resumed run must also give the uninterrupted
@@ -1099,7 +1113,9 @@ different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL p
       each resumed from a copy of a run that stopped at iteration 5 and had asked for a continuing
       checkpoint at 8. Each must write the uninterrupted run's count files and frames byte for
       byte, save `it_08` and print its expected warnings and no others. With
-      `custom_resume_and_run` it must make the uninterrupted run's 43 reaction callback calls, and
+      `custom_resume_and_run` it must make the uninterrupted run's 43 reaction callback calls and
+      81 mol-wall-hit callback calls (decision 3A of 2026-12-14; the volume molecules are released
+      0.05 µm below a face of the cube, so that they hit it before and after the checkpoint), and
       only then is `custom_save_checkpoint` called for `it_08`.
     - `nutmeg4_pymcell4/2793_resume_warnings` checks the warnings of `custom_config`,
       `custom_init_and_run` and the callbacks, from a checkpoint's `model.py` run as a script, in
@@ -1150,12 +1166,23 @@ different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL p
       an uninterrupted run that sets the same rate between `run_iterations` calls at T, and its
       checkpoint of a later iteration, byte for byte (the table's case not the checkpoint, whose
       model differs).
-    - `pymcell4_positive/2733_resume_changes_applied_on_resume` checks, in 18 cases, changes that no
+    - `pymcell4_positive/2733_resume_changes_applied_on_resume` checks, in 23 cases, changes that no
       uninterrupted run can make at T: D through `ElementaryMoleculeType` for molecules that were
       parked or waiting at the save, D = 0, new rules, a new species, release sites added or changed
       (also one whose time is before T), a new visualization output, new counts (also one whose
       file an earlier resume left), a table with a later entry, a fixed rate instead of a table,
-      new partition sizes, and the other physics fields of `Config`.
+      new partition sizes, and the other physics fields of `Config`. Since 2026-12-14 (decision 2A)
+      also:
+      - a checkpoint's visualization output changed to name new volume and surface species;
+      - notifications and warnings: the reports on, the iteration report and the lines of changed
+        probabilities off, and the warning of a bimolecular probability above 0.5 on;
+      - run control: `total_iterations`, `continue_after_sigalrm` with a SIGALRM, and
+        `memory_limit_gb`, which ends the run with exit code 1, from the check's own thread (TODO
+        §13.24);
+      - `release_molecules()` after `initialize()`.
+
+      Custom time and space steps are in 2739: 2733's counts of every iteration are barriers,
+      which cut longer steps.
     - `pymcell4_positive/2734_resume_kept_values_refused` checks 47 refusals, word for word: of the
       setters, of edits in place through the checksums (also initial surface releases appended to
       a geometry object and to a region), of the checkpoint's rules removed, replaced
