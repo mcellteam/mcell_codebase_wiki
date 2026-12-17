@@ -561,8 +561,7 @@ MCell3's code stays unchanged by rule, so each item here needs that rule lifted 
     files are compared exactly, by `diff -b` (`data_output_diff.py:88-89`).
 - **Seen (2026-12-14):** one-line edits of the references of `pymcell4_positive/2710`, `2711`,
   `2712` and `pymcell4/2400` (a count +1, a coordinate +1e-6 µm, a `.gdat` value) each made that
-  test fail on that line (that root's `/scratch/burak/nanobind/neg_guards/run1.log` and
-  `run2.log`). The three weaknesses were read in the code. In gate `end1_tests_2026-12-14`,
+  test fail on that line. The three weaknesses were read in the code. In gate `end1_tests_2026-12-14`,
   `pymcell4/4220`'s `out.gdat` differs from its reference from line 535 on, and no tester message
   says so, because the test fails on its visualization data first.
 - **A fix:** require the reference folders, except in tests that say they have none; compare every
@@ -711,21 +710,21 @@ These were decided; they aren't to be "fixed" without a new decision.
   every run of a data model whose `customization.py` defines `custom_save_checkpoint`, which the
   generated `model.py` and the checkpoint's `model.py` register (doc 04 §3.8, "The resume"). All 10
   runs of that root's Phase A (the Option A model) print it, and none did on 2026-12-03.
-- **Probe** (2026-12-09, that root's `/scratch/burak/nanobind/step6_probes/leak/`): after
+- **Probe** (2026-12-09): after
   `initialize()`, a checkpoint function with the model as its context, one that refers to the model,
   and a reaction callback with a dict as its context each give "leaked 19 instances", and a run
   without a registered function gives no report. All three functions are lambdas of the probe's
   script, whose module holds the model.
-- **Probes** (2026-12-16, in `/scratch/burak/nanobind/docs_probe_2026-12-16/`; decision 8A of the
-  checkpoint page's outline):
-  - `example_probe/leak/`: a function of `customization.py` registered with a dict as its context
-    gives no report. A lambda defined in `model.py`, whose module holds the model, with a dict as its
-    context gives it, and so does a function registered with the model as its context.
-  - `leak_bindings/`: a reaction callback whose context refers to the model keeps that context, and
+- **Probes** (2026-12-16; decision 8A of the checkpoint page's outline):
+  - **The probe of the checkpoint page's example:** a function of `customization.py` registered
+    with a dict as its context gives no report. A lambda defined in `model.py`, whose module holds
+    the model, with a dict as its context gives it, and so does a function registered with the
+    model as its context.
+  - **The bindings:** a reaction callback whose context refers to the model keeps that context, and
     so the model, alive after `del` and `gc.collect()`. That happens on this branch and on the
     pybind11 build of `mcell4_dev` (`1d47c148`, in that root), and only this branch prints the
     report. With a context that doesn't refer to the model, both builds free it.
-  - `page_example/`, the example of the checkpoint page
+  - **The example of the checkpoint page**
     (`libmcell/documentation/features/checkpoint_and_resume.rst`): each of its runs prints the
     report; in the resume it is 48 lines on stderr.
 - **Which reference keeps them alive:** the model keeps each registered function and its context in
@@ -743,7 +742,7 @@ These were decided; they aren't to be "fixed" without a new decision.
   in.").
 - **Since when:** the message comes from nanobind, so it can only appear since the move to nanobind
   (`82963b0e`, 2026-06-30). The pybind11 build of `mcell4_dev` keeps the same objects alive without
-  a message (`leak_bindings/`, above), so only the report came with nanobind.
+  a message (the probe of the bindings, above), so only the report came with nanobind.
 
 ### 13.2 The species-cleanup event uses the reaction-class-cleanup ordering index
 
@@ -776,7 +775,7 @@ These were decided; they aren't to be "fixed" without a new decision.
   `.gdat` references of `bngl/0014` and `pymcell4/2400`, `2410`, `2420` and `4220` were updated.
 - **Status (2026-12-01): planned, as step 0b of stage 1** in that root's `PLAN_coupled_checkpoint.md`.
   - **The user's directive:** "instead of using 6 digits for time, use as many as necessary based on evidence".
-  - **Evidence** (that root's `/scratch` runs folder `time_digits_2026-12-01`, with a `README.md`):
+  - **Evidence** (runs of 2026-12-01):
     - over 216,000 rows (8 time steps, up to about 10⁹ iterations), only 15 significant digits wrote every
       N·Δt exactly. 17 digits shows binary noise, such as `9.9999999999999995e-07` for 1 µs;
     - in the 2026-11-24 baseline, 15-digit times change no MCell4 count file.
@@ -886,7 +885,7 @@ These were decided; they aren't to be "fixed" without a new decision.
 - **Run (2026-12-03):** `load_bngl` raises "ValueError: Adding object of object of ReactionRule with name
   'bind' and canonical name 'A(b!1).B(a!1) -> A(b) + B(a)' caused an error, object with the same name is
   already present but it is different." The same file without the name loads, as two one-way rules
-  without names. Files: the root's `/scratch/burak/nanobind/runs/step1_restore_2026-12-03/bngl_named_reversible/`.
+  without names.
 - **From the message:** the reversible rule becomes two one-way rules with the same name, and the second
   is refused as a different object with a name already present (`libmcell/api/api_utils.h:102-106`).
   Where the two rules are made wasn't traced.
@@ -895,8 +894,7 @@ These were decided; they aren't to be "fixed" without a new decision.
 - **Status (2026-12-14):** the wording is fixed at the end of stage 1 (§13.19, the user's decision
   4A of 2026-12-14): the message says "object of" once and shows both rules, the forward rule
   `bind` with the reactants `A(b)` and `B(a)`, and the reverse one, of the same name, with the
-  reactant `A(b!1).B(a!1)` (`libmcell/api/api_utils.h:101-109`; that root's
-  `/scratch/burak/nanobind/end_stage1_probes/p139_named_rev/`). The refusal is still open. The
+  reactant `A(b!1).B(a!1)` (`libmcell/api/api_utils.h:101-109`). The refusal is still open. The
   citations above are those of the code before that change.
 - **Tests:** no `.bngl` file in `mcell_tests/tests` has a named reversible rule.
 
@@ -1090,8 +1088,7 @@ These were decided; they aren't to be "fixed" without a new decision.
   name doesn't hold its compartment lost it. `Species(name = 'A', compartment_name = 'CP')`, as a
   declaration or as a simple species with D, released into the compartment's box (volume
   molecules): the checkpoint's own `model.py` stops at `initialize()` with "RuntimeError:
-  Compartment for release site relA was not set." (that root's
-  `/scratch/burak/nanobind/end_stage1_probes/p1317_named_cp/`).
+  Compartment for release site relA was not set."
 - **Since when:** `eb328e72` (2020-12-28, "Added BaseExportClass to define export interface and
   polished subsystem export, …").
 - **Status (2026-12-14): fixed at the end of stage 1** (the user's decisions 2A and 3A of 2026-12-14,
@@ -1124,15 +1121,14 @@ These were decided; they aren't to be "fixed" without a new decision.
   this line said "Python API and data models alike").
 - **Decided:** recorded here (the user's decision 18A of 2026-12-09, before step 6's code).
 - **Seen (2026-12-09, `mcell` c0254ae7):** copies of test `data_model_pymcell4/0840`'s checkpoint
-  `it_05` (10 volume molecules A), whose `model.py` changes D after `load_checkpoint()`, in that
-  root's `/scratch/burak/nanobind/step6_probes/resume_d/`:
-  - `species/`, `diffusion_constant_3d = 0` set on the species' own molecule type: `initialize()`
+  `it_05` (10 volume molecules A), whose `model.py` changes D after `load_checkpoint()`:
+  - `diffusion_constant_3d = 0` set on the species' own molecule type: `initialize()`
     raises "ValueError: Adding object of ElementaryMoleculeType with name 'A' and canonical name 'A'
     caused an error, object with the same canonical name is already present but it is different",
     with the existing type's `diffusion_constant_3d=1e-06` and the new one's 0;
-  - `find/`, the same through `model.find_elementary_molecule_type('A')`: applied, 0 of 10 molecules
+  - the same through `model.find_elementary_molecule_type('A')`: applied, 0 of 10 molecules
     moved;
-  - `none/`, no change: 10 of 10 moved.
+  - no change: 10 of 10 moved.
 - **From the code** (`mcell` 494ca974, before the fix): the checkpoint's `subsystem.py` defines A
   twice: as `Species(name = 'A')`, whose constructor makes the species' own molecule type, and as
   `ElementaryMoleculeType(name = 'A', diffusion_constant_3d = …)` in the subsystem's list.
@@ -1148,11 +1144,11 @@ These were decided; they aren't to be "fixed" without a new decision.
   also finds, before `initialize()`, the molecule type of a simple species that isn't in the list
   yet (`libmcell/api/subsystem.cpp:44-65`), as in a fresh run of a data model exported without
   BNGL (doc 04 §3.8, "The resume"). Setting a value on the species' own molecule type still raises
-  the error above on a resume: probe of 2026-12-09 on that round's build (that root's
-  `/scratch/burak/nanobind/step6_r2/probe_1318/`, test 0860's model converted without BNGL,
-  stopped at iteration 5 and resumed through `custom_resume_and_run`): `species/` raises it at
-  `initialize()`; `find/`, D = 0 through `find_elementary_molecule_type('A')`: 0 of 57 volume
-  molecules A moved; `none/`: 57 of 57 moved.
+  the error above on a resume: probe of 2026-12-09 on that round's build (test 0860's model
+  converted without BNGL, stopped at iteration 5 and resumed through `custom_resume_and_run`): a
+  value set on the species' own molecule type raises it at `initialize()`; with D = 0 set through
+  `find_elementary_molecule_type('A')`, 0 of 57 volume molecules A moved; without a change, 57 of
+  57 moved.
 - **Since when:** `eb328e72` (2020-12-28), which brought `unify_and_register_elementary_molecule_types`.
 - **Status (2026-12-14): fixed at the end of stage 1** (the user's decision 3A of the second round of
   2026-12-14, in that root's `PLAN_coupled_checkpoint.md`):
@@ -1187,8 +1183,7 @@ These were decided; they aren't to be "fixed" without a new decision.
   before `custom_config` runs (`utils/data_model_to_pymcell/bngl_generator.cpp:139-156`).
 - **Decided:** fixed at the end of stage 1, as its own change after §13.18 (the user's decision 4A
   of 2026-12-14, in that root's `PLAN_coupled_checkpoint.md`).
-- **Seen (2026-12-14, `mcell` a6644e05):** that root's
-  `/scratch/burak/nanobind/end_stage1_probes/p_defs/` (`defs.py`, `defs2.py`), a BNGL file with
+- **Seen (2026-12-14, `mcell` a6644e05):** two probe models: a BNGL file with
   `A(b)`, `B(a)` and `A(b) + B(a) -> A(b!1).B(a!1)`, the diffusion constant of B set through
   `find_elementary_molecule_type`, plus `Species('A', diffusion_constant_3d = 1e-6)`; volume
   molecules:
@@ -1226,8 +1221,7 @@ These were decided; they aren't to be "fixed" without a new decision.
   - A list type without components and without values is still replaced by a simple species' type
     with values: BNGL `A` and `Species('A', diffusion_constant_3d = 1e-6)`, 20 of 20 volume
     molecules moved. The route that the message names, D set through
-    `find_elementary_molecule_type` and a release of `A(b)`: 20 of 20 moved (that root's
-    `/scratch/burak/nanobind/end_stage1_probes/p2795_ok/`).
+    `find_elementary_molecule_type` and a release of `A(b)`: 20 of 20 moved.
   - The one-line form says "object of" once and shows both definitions, as the form for the same
     canonical name does (`libmcell/api/api_utils.h:101-109`). It is also the message of §13.9.
   - **Test:** `nutmeg4_pymcell4/2795`: that model, whose error isn't caught (exit code 1, the
@@ -1236,20 +1230,19 @@ These were decided; they aren't to be "fixed" without a new decision.
     The exit code is checked explicitly: `includes = ["exit_code_1"]` adds no check, because
     `tester_nutmeg.py` compares that list with a string (`mcell_tests/scripts/tester_nutmeg.py:360`).
     On the build before the fix, the test fails at its second check (the old one-line form); its
-    18 checks applied to that build's output with the tester's rule: 16 fail
-    (`/scratch/burak/nanobind/end_stage1_probes/p2795_old/`).
+    18 checks applied to that build's output with the tester's rule: 16 fail.
 
 ### 13.20 Values set on the molecule types of rules, releases, counts and surface classes are ignored without a message
 
 - **Who:** Python API models, fresh runs and resumes; volume or surface molecules.
 - **Decided:** recorded here, and fixed after stage 1 (the user's decision 5A of 2026-12-14).
-- **Seen (2026-12-14, `mcell` a6644e05, `p_defs/`):** the list's A has the diffusion constant
+- **Seen (2026-12-14, `mcell` a6644e05):** the list's A has the diffusion constant
   1e-6; volume molecules:
   - 9e-6 set on the molecule type of a reaction rule's reactant,
     `r.reactants[0].elementary_molecules[0].elementary_molecule_type`, or 7e-6 on that of a
-    release's `Complex('A')`: no message, and the run uses 1e-6 (`defs.py`, cases b and i);
+    release's `Complex('A')`: no message, and the run uses 1e-6;
   - a second `ElementaryMoleculeType('A', diffusion_constant_3d = 2e-6)`, never added to the model,
-    used in a rule and in a release: no message, and the run uses 1e-6 (`defs3.py`).
+    used in a rule and in a release: no message, and the run uses 1e-6.
 - **From the code:** every object made from a BNGL string gets molecule types of its own:
   `Complex::postprocess_in_ctor` parses the string in a `BNGData` of its own
   (`libmcell/api/complex.cpp:141-152`), and `Complex::construct_from_bng_cplx` makes a new
@@ -1270,8 +1263,7 @@ These were decided; they aren't to be "fixed" without a new decision.
 - **Decided:** recorded here, and fixed after stage 1 (the user's decision 6A of 2026-12-14). A
   checkpoint of such a species resumes since the fix of §13.17, which writes it under its BNGL
   string.
-- **Seen (2026-12-14, `mcell` a6644e05, that root's
-  `/scratch/burak/nanobind/end_stage1_probes/p_as_species/`):**
+- **Seen (2026-12-14, `mcell` a6644e05):**
   `m.Complex(elementary_molecules = [A.inst()]).as_species().name` is `'unset'`, while
   `to_bngl_str()` gives `'A'`. A complex with a name gives a species with that name.
 - **From the code:** the documentation says "'name' is set to value returned by 'to_bngl_str()'"
@@ -1313,8 +1305,7 @@ These were decided; they aren't to be "fixed" without a new decision.
 - **Decided:** recorded here (the user's decision 2A of 2026-12-14, in the second round of the check
   of the tests at the end of stage 1). A fix, such as a refusal like `Species`'s, is to be discussed
   later.
-- **Seen (2026-12-14, `mcell` 43905b00, that root's
-  `/scratch/burak/nanobind/probe_custom_steps/probe.py`):** the model of test
+- **Seen (2026-12-14, `mcell` 43905b00):** the model of test
   `pymcell4_positive/2739`, whose volume molecules L and surface molecules S have a custom time step
   of 5 iterations, resumed from its checkpoint at iteration 33 and stopped at a checkpoint at
   iteration 44 (the last count before it is at 40):
@@ -1387,9 +1378,9 @@ These were decided; they aren't to be "fixed" without a new decision.
   `:281-286`, `:292-297`), and `exact_disk` doesn't treat subpartition boundaries as walls
   (`src4/exact_disk_utils.inl:1114-1115`). Whether turning it off changes the results of a model
   without bimolecular volume reactions wasn't checked.
-- **Seen** (2026-12-16, in `/scratch/burak/nanobind/docs_probe_2026-12-16/`): `expanded_list_py/`
-  (Python API: `a -> b` prints it, `a + a -> b` doesn't), `expanded_list_mdl/` (the same on MCell4's
-  MDL path; MCell3's engine prints it for neither), and every run of `example_probe/` (only `a -> b`).
+- **Seen** (2026-12-16): with the Python API, a model with `a -> b` prints it and one with
+  `a + a -> b` doesn't; MCell4's MDL path does the same, and MCell3's engine prints it for neither.
+  Every run of the probe of the checkpoint page's example prints it (its only reaction is `a -> b`).
 - **Since when:** the warning since `86fef945` (2020-10-01; added in `83f4c129`, 2020-07-15, and
   removed in `b8310652`, 2020-09-30); the conversion's optimization at least since `d42253e8`
   (2020-07-03).
