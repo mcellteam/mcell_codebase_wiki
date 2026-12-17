@@ -20,14 +20,33 @@
 >   `mcell4_nanobind_vertexidx` build root, outside any repository: `PLAN_vertex_index.md` (the
 >   decisions in the user's words) and `vertex_index_spike/experiments/<folder>/` (models, runs, a
 >   README each). The VTK removal's records are in the `mcell4_nanobind_novtk` root.
-> - **Not here:** the paused coupled checkpoint/resume work keeps its own list of known code issues,
->   in the handover of the `mcell4_nanobind` root (`NEXT_SESSION_PROMPT.md` §9).
+> - **Not here:** the coupled checkpoint/resume work, resumed on 2026-11-24, keeps its own list of
+>   known code issues in the `mcell4_nanobind` root: the handover (`NEXT_SESSION_PROMPT.md` §8) and,
+>   for the Python API's checkpoint problems, `PLAN_coupled_checkpoint.md`. The checkpoint problems
+>   of MDL files are here, in §12, and that work's side findings, which weren't investigated, in §13.
+>   The changes a resume doesn't support yet are in §14.
 
 **At a glance:**
 - **Wrong results without any message:** §1.2 (Python API only), §1.3, §1.4, §1.5, §1.6, §1.7,
-  §3 (shuffle bias), §5.3.
-- **Crashes and aborts:** §1.2 and §1.4 (an abort in libbng), §1.7 (an abort in the converter), §3
-  (`Model.apply_vertex_moves()` with no moves), §6.1 (MCell3's engine), §7.2 (a parity redo).
+  §3 (shuffle bias), §5.3, §13.5 (a cancelled reaction), §13.7 (CellBlender visualization files),
+  §13.14 (diffusion values of a `Species` set after its constructor), §13.20 (values set on the
+  molecule types of rules, releases, counts and surface classes), §13.23 (a custom space step next
+  to a custom time step).
+- **Crashes and aborts:** §1.2 and §1.4 (an abort in libbng), §1.7 (an abort in the converter),
+  §6.1 (MCell3's engine), §7.2 (a parity redo).
+- **Documented only, no fix planned:** §12 (checkpoints of MDL files; the user's decision of
+  2026-11-25).
+- **Documented, not investigated:** §13 (side findings of the checkpoint work; the user's decision of
+  2026-12-01). §13.3 and §13.4 are fixed (steps 0b and 1 of the checkpoint work's stage 1,
+  2026-12-03). §13.6–§13.10 were found in step 1. §13.14 and §13.15, found before step 5, are to be
+  fixed later (the user's decision 16A of 2026-12-08), and so are §13.16 and §13.17, found in step 5
+  (the user's decision 7A of that day's third round). §13.15, §13.17, §13.18 and §13.19 are fixed
+  (the end of stage 1, 2026-12-14); §13.19–§13.22 were found that day, and §13.23 and §13.24 the
+  same day, in the check of the tests. §13.25 was found on 2026-12-16, while the checkpoint page was
+  planned.
+- **Deferred, may be supported later:** §14 (resuming a checkpoint with a different time step or
+  changed geometry, the user's decision of 2026-12-01; with changed surface classes, the user's
+  decision 5A of 2026-12-08).
 
 ---
 
@@ -70,7 +89,7 @@
     (`:6202`).
 - **MCell4,** for both converters:
   - **Rules:** each property becomes a rule between the molecule and the class, at rate `DBL_GIGANTIC`
-    (`libmcell/api/mcell4_converter.cpp:528-588`; on MCell4's MDL path
+    (`libmcell/api/mcell4_converter.cpp:545-605`; on MCell4's MDL path
     `src4/mcell3_world_converter.cpp:1296-1347`).
   - **Reaction classes:** all rules of one molecule with one class go into one reaction class, which
     takes the type of the first rule added. The other rules' types are checked only by an `assert`,
@@ -184,11 +203,11 @@ iteration 100, as without REFLECTIVE (`x9a`).
 writes a class with several properties as such a list
 (`utils/data_model_to_pymcell/python_generator.cpp:560-581`).
 
-- **Why:** `convert_clamps` reads only the class's own `type` (`libmcell/api/mcell4_converter.cpp:817-848`).
+- **Why:** `convert_clamps` reads only the class's own `type` (`libmcell/api/mcell4_converter.cpp:855-884`).
 - **A clamp given in `properties`** gets no clamp event, and the wall only absorbs: 907/301/1 V,
   against about 48,000 on both MDL paths (`c0_clamp_only`, `c1_clamp_and_refl_W_props`).
 - **A class with a clamp type and a `properties` list** aborts: exit 134 at
-  `release_assert(sc->properties.empty() && "TODO")` (`:824`; `c1_clamp_type_and_props`).
+  `release_assert(sc->properties.empty() && "TODO")` (`:861`; `c1_clamp_type_and_props`).
 - **What works:** the clamp as the class's own type. It gives what MCell4's MDL path gives
   (`c1_clamp_py_type`).
 
@@ -293,11 +312,12 @@ on MCell4. The decisions are 1A and 2A of 2026-11-18, round 1.
   - **Form:** one event that holds every clamp, shuffles them and runs them.
 - **The molecule-order shuffle is biased:** it picks each swap partner from 0..n−2 instead of 0..i. So
   two molecules are always swapped, and the last molecule never stays last.
-- **`randomize_vector` has the same loop,** and reads far out of bounds for an empty list.
-  - So `Model.apply_vertex_moves()` with no moves added, and the default `randomize_order=True`,
-    ends Python with a segmentation fault.
-  - **Planned:** both loops pick from 0..i, and `randomize_vector` returns on fewer than two items,
-    with a Python API test.
+- **`randomize_vector` has the same loop.**
+  - **Fixed 2026-12-03:** it returns on fewer than two items. Before, it read far out of bounds for
+    an empty list, so `Model.apply_vertex_moves()` with no moves added, and the default
+    `randomize_order=True`, ended Python with a segmentation fault. Test
+    `pymcell4_positive/1535_apply_vertex_moves_none_queued`.
+  - **Planned:** both loops pick from 0..i, with a Python API test.
 - **Effect of the plan:** every MCell4 model with two or more acting clamps, 10,000 or more
   iterations, or randomized vertex moves gets new results. Report them before replacing reference
   data.
@@ -312,15 +332,15 @@ on MCell4. The decisions are 1A and 2A of 2026-11-18, round 1.
 `vertex_index_spike/experiments/step7_questions/`.
 
 - **The check** visits a moved vertex's 1-ring in ascending index order and stops at the first edge
-  that crosses another object's wall or needs a redo (`src4/partition.cpp:644`).
+  that crosses another object's wall or needs a redo (`src4/partition.cpp:649`).
   - The order decides which hit is reported, whether a redo cancels the move without one, and the
     draws from `aux_rng`.
   - Whether the move is cancelled doesn't depend on the order.
-- **The ascending order comes from a sort** (`src4/partition.cpp:592`). It was kept in step 7 only to
+- **The ascending order comes from a sort** (`src4/partition.cpp:597`). It was kept in step 7 only to
   preserve the order of the code before the MeshTable. The user, 2026-11-18: "later we do not want
   to sort anything and test will eventually be changed to be insensitive to the ordering."
 - **A cancelled move:** the vertices checked after it see the vertex at its old position
-  (`partition.cpp:575-577`, `:621`).
+  (`partition.cpp:580-582`, `:626`).
 - **Planned** (6A of 2026-11-18, on step 7):
   - every edge is tested, and every crossing is reported;
   - nothing is sorted;
@@ -397,7 +417,7 @@ on MCell4. The decisions are 1A and 2A of 2026-11-18, round 1.
   - A list such as `[0, 1, 100]` stops with a developer message (`Conversion error: Expected ... is
     false.`).
   - MCell3's engine accepts any list.
-- **The Python API** has only `every_n_timesteps` (`libmcell/api/mcell4_converter.cpp:1775`).
+- **The Python API** has only `every_n_timesteps` (`libmcell/api/mcell4_converter.cpp:1842`).
 
 ---
 
@@ -512,6 +532,42 @@ MCell3's code stays unchanged by rule, so each item here needs that rule lifted 
   in it, doesn't finish in minutes. Its audit reports 4 missing files that predate both projects:
   doc 06's pybind11 paths, and the design note's script.
 
+### 8.5 Reference comparisons that the tester skips or loosens
+
+- **Who:** every test whose outputs the tester compares with stored references, in `mcell_tests` and
+  `mcell_tests_private`. No result of MCell is affected, only what the suite checks.
+- **Decided:** recorded here (the user's decision 1A of 2026-12-14, in the second round of the check
+  of the tests at the end of the checkpoint work's stage 1; `PLAN_coupled_checkpoint.md` in the
+  `mcell4_nanobind` root).
+- **From the code** (the `mcell_tests` repository's `scripts/`):
+  - **A missing reference folder passes.** `check_reference` returns `PASSED` when the reference
+    folder of the seed that ran doesn't exist and isn't required (`tester_base.py:268-273`). No
+    tester requires the count references (`:300-301`), and the Python API and data-model testers
+    don't require the visualization references either (`tester_pymcell4.py:114`,
+    `tester_data_model.py:174`, `tester_data_model_pymcell4.py:121`). A misnamed folder, or
+    references under another seed (§8.4), therefore mean no comparison and a pass.
+  - **The first difference ends the comparison, and the visualization data come first.**
+    `check_reference_data` returns as soon as the visualization data differ (`tester_base.py:295-297`),
+    so the count data are compared only when those pass (`:299-302`). The `.gdat` references of
+    `bngl/0014` (6 runs) and of `pymcell4/2410`, `2420` and `4220` are therefore never compared:
+    these runs are among the 376 of §8.1 and fail with "Viz data diff failed." (gate
+    `end1_tests_2026-12-14` in that root's `checkpoint_logs/`). Step 0b updated these references
+    (§13.3).
+  - **The visualization data are compared as 32-bit floats.** fdiff reads each value with `stof`
+    into a `float` (`fdiff/fdiff.cpp:32`, `:89`) and fails on a difference above its tolerance,
+    1e-10 unless the test's `args.toml` sets another (`:34`, `:147`, `:171`; 24 `args.toml` files
+    set 1e-8 to 1e-5). MCell4 writes ASCII visualization files with 9 significant digits
+    (`mcell/src4/viz_output_event.cpp:206`), so the last two aren't compared. Count data and `.json`
+    files are compared exactly, by `diff -b` (`data_output_diff.py:88-89`).
+- **Seen (2026-12-14):** one-line edits of the references of `pymcell4_positive/2710`, `2711`,
+  `2712` and `pymcell4/2400` (a count +1, a coordinate +1e-6 µm, a `.gdat` value) each made that
+  test fail on that line (that root's `/scratch/burak/nanobind/neg_guards/run1.log` and
+  `run2.log`). The three weaknesses were read in the code. In gate `end1_tests_2026-12-14`,
+  `pymcell4/4220`'s `out.gdat` differs from its reference from line 535 on, and no tester message
+  says so, because the test fails on its visualization data first.
+- **A fix:** require the reference folders, except in tests that say they have none; compare every
+  output and report every difference; read the values as `double`.
+
 ---
 
 ## 9. Platforms (from the VTK removal's macOS and Windows checks, doc 07 §6)
@@ -547,6 +603,896 @@ These were decided; they aren't to be "fixed" without a new decision.
 
 - **The VTK removal and the vertex-index work into `mcell4_dev`** (pybind11), possibly (the user,
   2026-11-05). Today both live only on the `mcell4_nanobind` line.
+
+---
+
+## 12. Checkpoints of MDL files (documented only; no fix planned)
+
+> Found on 2026-11-24, while comparing how MCell3 and MCell4 checkpoint, for the checkpoint work of
+> the `mcell4_nanobind` root. The comparison, with its test models and runs, is
+> `COMPARISON_checkpoint_mcell3_vs_mcell4.md` in that root. **The user decided on 2026-11-25** that
+> problems of MCell3's engine and of MCell4's MDL path are only documented here: they are not among
+> the planned fixes. The Python API's problems found at the same time went to that root's
+> `PLAN_coupled_checkpoint.md` (P1, P2).
+
+### 12.1 `SIGUSR1` and `SIGUSR2` end an MDL run instead of saving a checkpoint
+
+- **Who:** MDL files on MCell3's engine and on MCell4's MDL path; volume and surface molecules alike.
+- **Meant:** `SIGUSR1` saves a checkpoint and continues; `SIGUSR2` saves and exits
+  (`src/chkpt.c:260-282`).
+- **Today:** the code that installs the handlers is inside `#ifdef _NDEBUG`
+  (`src/mcell_init.c:100-105`). The build defines only `NDEBUG`, so the handlers are never installed,
+  and either signal ends the run at once (run).
+- **The Python API** installs its own handlers in `initialize()` (`src4/world.cpp:226-279`,
+  `libmcell/api/model.cpp:554`).
+
+### 12.2 `CHECKPOINT_INFILE` reverses the order of the release sites
+
+- **Who:** MDL files on MCell3's engine and on MCell4's MDL path; releases of volume and surface
+  molecules.
+- **What:** whenever `CHECKPOINT_INFILE` is set, MCell3's initialization schedules the pending
+  releases again (`src/mcell_init.c:352-361`). `reschedule_release_events` collects them into a list
+  by prepending each one, which reverses them, and schedules them from that list
+  (`src/init.c:1034-1080`).
+- **Even on a fresh start:** in an MDL file, a missing checkpoint file means a fresh start
+  (`src/mdlparse_util.c:2271-2283`), and the releases are reversed anyway. So the run before any
+  checkpoint differs from the same model without `CHECKPOINT_INFILE`.
+- **Run:** that first segment is identical to an uninterrupted run whose release sites are listed in
+  reverse order, on both paths.
+
+### 12.3 MCell3's engine: reaction counts start again from 0 after a resume, and the time column drifts
+
+- **Who:** MDL files on MCell3's engine; counts of reactions (`COUNT[<reaction name>, ...]`) of volume
+  or surface molecules, and every count file's time column.
+- **Reaction counts:** the checkpoint doesn't save them, so after a resume they count from 0. Run:
+  `rxn_ab` (A → B, volume molecules) was 315 at 20 µs and 18 at 21 µs; an uninterrupted run has 333
+  at 21 µs.
+- **Time column:** after a resume, the times in count files are off in the last digits:
+  `2.0999999999979e-05` instead of `2.1e-05` (run). The cause wasn't traced.
+- **Also:** MCell3's engine resets the schedules of volume and surface molecules on resume
+  (`src/chkpt.c:1292-1300`), so a resumed run doesn't match an uninterrupted one (run: the counts of
+  both kinds differ from iteration 21).
+
+### 12.4 MCell4's MDL path can't checkpoint
+
+- **Who:** MDL files on MCell4's MDL path (`mcell -mcell4`); volume and surface molecules alike.
+- **Saving:** MCell3's parser accepts `CHECKPOINT_ITERATIONS` and `CHECKPOINT_REALTIME`, and MCell4
+  then ignores them without a message: no file is written and the run doesn't stop (run).
+- **Resuming:** given an existing file (one written by MCell3's engine), MCell3's initialization reads
+  it. `MCell3WorldConverter` then stops with a developer message, because it expects output to start
+  at time 0 (run):
+  - with `VIZ_OUTPUT`: "Conversion error: Expected 'frame_data_head->viz_iteration == 0' is false."
+    (`src4/mcell3_world_converter.cpp:1705`; see also §5.6);
+  - without it: "Conversion error: Expected 'output_blocks->t == 0' is false."
+    (`src4/mcell3_world_converter.cpp:1883`).
+- **Signals and the release order:** §12.1 and §12.2.
+- **Related:** §5.1 (MCell4's MDL path without MCell3's initialization).
+
+---
+
+## 13. Found during the checkpoint work (documented, not investigated)
+
+> **Where they come from:** the checkpoint work of the `mcell4_nanobind` root, between 2026-11-25 and
+> 2026-12-01: `NOTE_2026-11-25_schedule_checkpoint.md` and `PLAN_coupled_checkpoint.md` in that root.
+>
+> **The user decided on 2026-12-01** (decisions 4A and 5A) to record them here as "documented, not
+> investigated". None was a planned fix, and their causes weren't traced unless an item says so.
+> Later the same day, the user's criteria decision 2A made §13.4 a planned fix (phase L1a). The user's
+> directive on time digits made §13.3 one too.
+>
+> §13.6–§13.10 were found later, on 2026-12-03, in step 1 of stage 1. They are recorded the same way.
+> §13.11 was found on 2026-12-07, in step 3, §13.12 the same day, before step 4, and §13.13 in step 4.
+> §13.14 and §13.15 were found on 2026-12-08, by the probes before step 5's code, and §13.16 and
+> §13.17 the same day, in step 5. §13.18 was found on 2026-12-09, by the probes before step 6's code.
+> §13.19–§13.21 were found on 2026-12-14, at the end of stage 1, by the probes before its changes,
+> and §13.22 the same day, in its change 4. §13.23 and §13.24 were found the same day, in its check
+> of the tests.
+>
+> **Scripts and runs:** that root's `checkpoint_logs/schedule_checkpoint_2026-11-25_*` and
+> `checkpoint_logs/schedule_checkpoint_followup_2026-11-30/`, whose `README.md` lists them. Citations
+> are relative to `mcell/`, except those that start with `libbng/`.
+
+### 13.1 Python API runs print "nanobind: leaked …" at exit
+
+- **Who:** Python API models, and data models through `data_model_to_pymcell`. It isn't tied to
+  volume or surface molecules.
+- **What:** when the process ends, it prints for example "nanobind: leaked 5 instances!", "nanobind:
+  leaked 1 keep_alive records!" and "nanobind: leaked 8 types!". Every Python API run of the
+  checkpoint work printed it.
+- **In the baseline of 2026-11-24:** 47 test logs have it, in that root's
+  `checkpoint_logs/L0_baseline_full_2026-11-24_work`. All of these tests pass. They are, each in the
+  plain set and, where listed, the `_w_bngl` and `_chkpt` sets:
+  - `pymcell4_positive`: 1300, 1305, 1800, 1802, 1805, 1810, 1820, 1825, 1830, 1840, 1850 and 1870 (the
+    wall-hit and reaction callback tests);
+  - `pymcell4`: both `1600_*` tests, 1610, 2310, 2311, 2320, 2321, 3100 and 3150;
+  - `data_model_bngl`: 0010–0014 and 0200;
+  - `data_model_pymcell4`: 1500 and 1600.
+- **Since step 6 of the checkpoint work** (2026-12-09, `mcell4_nanobind`, `mcell` a6644e05): also
+  every run of a data model whose `customization.py` defines `custom_save_checkpoint`, which the
+  generated `model.py` and the checkpoint's `model.py` register (doc 04 §3.8, "The resume"). All 10
+  runs of that root's Phase A (the Option A model) print it, and none did on 2026-12-03.
+- **Probe** (2026-12-09, that root's `/scratch/burak/nanobind/step6_probes/leak/`): after
+  `initialize()`, a checkpoint function with the model as its context, one that refers to the model,
+  and a reaction callback with a dict as its context each give "leaked 19 instances", and a run
+  without a registered function gives no report. All three functions are lambdas of the probe's
+  script, whose module holds the model.
+- **Probes** (2026-12-16, in `/scratch/burak/nanobind/docs_probe_2026-12-16/`; decision 8A of the
+  checkpoint page's outline):
+  - `example_probe/leak/`: a function of `customization.py` registered with a dict as its context
+    gives no report. A lambda defined in `model.py`, whose module holds the model, with a dict as its
+    context gives it, and so does a function registered with the model as its context.
+  - `leak_bindings/`: a reaction callback whose context refers to the model keeps that context, and
+    so the model, alive after `del` and `gc.collect()`. That happens on this branch and on the
+    pybind11 build of `mcell4_dev` (`1d47c148`, in that root), and only this branch prints the
+    report. With a context that doesn't refer to the model, both builds free it.
+  - `page_example/`, the example of the checkpoint page
+    (`libmcell/documentation/features/checkpoint_and_resume.rst`): each of its runs prints the
+    report; in the resume it is 48 lines on stderr.
+- **Which reference keeps them alive:** the model keeps each registered function and its context in
+  C++ (`libmcell/api/model.h:331`; `libmcell/api/callbacks.h:71-72`, `:95-96`, `:105-107`), where
+  Python's garbage collector can't see them. When the function's context, or the module whose
+  globals the function uses, refers back to the model, the collector can't free that cycle: the
+  model and everything it holds stay alive until the process ends, and nanobind lists them at exit.
+  A script that builds several models in one process keeps each such model in memory until it ends,
+  on both branches.
+- **Decided:** fixed later, as a change of its own (the user's decision 5A of the second round of
+  2026-12-09, after step 6's gate). On 2026-12-16 the user placed the fix after the
+  checkpoint-and-resume work is finished, and left the report out of the checkpoint page (decision 4
+  of the page's outline: "since we will fix this bug after finishing checkpoint-and-resume
+  implementation, we do not put it on the doc page. The runtime error can stay until the fix goes
+  in.").
+- **Since when:** the message comes from nanobind, so it can only appear since the move to nanobind
+  (`82963b0e`, 2026-06-30). The pybind11 build of `mcell4_dev` keeps the same objects alive without
+  a message (`leak_bindings/`, above), so only the report came with nanobind.
+
+### 13.2 The species-cleanup event uses the reaction-class-cleanup ordering index
+
+- **Who:** MCell4 on every front end; the order of events within an iteration (doc 04 §3.7).
+- **What:** `SpeciesCleanupEvent` is created with `EVENT_TYPE_INDEX_RXN_CLASS_CLEANUP` (400)
+  (`src4/species_cleanup_event.h:29`), although `EVENT_TYPE_INDEX_SPECIES_CLEANUP` (410) is defined for
+  it (`src4/base_event.h:46-47`).
+- **Unused:** neither 410 nor `EVENT_TYPE_INDEX_BARRIER` (980, `src4/base_event.h:55`) is used anywhere
+  in `src4/` or `libmcell/`.
+- **Effect:** if both cleanups fall in the same iteration, they run in the order they were scheduled
+  instead of by index. Whether that matters wasn't checked.
+
+### 13.3 MCell4's `.dat` count files write the time with 6 significant digits
+
+- **Who:** MCell4's count output to `.dat` files, on every front end. It affects counts of volume
+  molecules, of surface molecules and of reactions alike.
+- **What:** `CountValue::write_as_dat` writes the time with the stream's default precision, 6 significant
+  digits (`src4/count_buffer.cpp:30-32`).
+  - `.gdat` files use 9 digits: `scientific` with `setprecision(GDAT_COLUMN_WIDTH - 6)`, where
+    `GDAT_COLUMN_WIDTH` is 14 (`src4/count_buffer.cpp:25,41`; read, not run).
+  - MCell3's engine writes the time with 15 digits (`%.15g`, `src/react_output.c:831`), integer values
+    with `%d` and other values with `%.9g` (`src/react_output.c:836-840`).
+- **Run (2026-11-30, `q1_digits/digits.py`):** the run started at 1 s with a 1 µs time step.
+  - The rows for 1.000000 s to 1.000004 s all read `1`, and the next row reads `1.00001`.
+  - So once a run passes roughly 10⁵ to 10⁶ time steps (depending on the time step), neighbouring
+    rows can show the same time. Only their order tells them apart.
+- **Fixed 2026-12-03 (step 0b):** `.dat` files write both columns with up to 15 significant digits, as
+  `%.15g`, and `.gdat` files with 15, as `%.14e`, in 20-character columns. The digits come from
+  `std::to_chars` (`src4/count_buffer.cpp`). The references of private `mdl/3640` (55 files) and the
+  `.gdat` references of `bngl/0014` and `pymcell4/2400`, `2410`, `2420` and `4220` were updated.
+- **Status (2026-12-01): planned, as step 0b of stage 1** in that root's `PLAN_coupled_checkpoint.md`.
+  - **The user's directive:** "instead of using 6 digits for time, use as many as necessary based on evidence".
+  - **Evidence** (that root's `/scratch` runs folder `time_digits_2026-12-01`, with a `README.md`):
+    - over 216,000 rows (8 time steps, up to about 10⁹ iterations), only 15 significant digits wrote every
+      N·Δt exactly. 17 digits shows binary noise, such as `9.9999999999999995e-07` for 1 µs;
+    - in the 2026-11-24 baseline, 15-digit times change no MCell4 count file.
+  - **The value column** has 6 digits too: a count of 1,234,567 is written as `1.23457e+06`.
+  - **Decided later the same day:** the value column gets 15 digits too, and so do `.gdat` files.
+    - `.dat`: both columns as `%.15g`, e.g. the row `1 1.23457e+06` becomes `1.000001 1234567`.
+    - `.gdat`: `GDAT_COLUMN_WIDTH` 20 instead of 14, so 15 significant digits in wider columns.
+    - This updates the references of private test `mdl/3640` (53 files), and the `.gdat` references of
+      `bngl/0014` and `pymcell4/2400`, `2410`, `2420` and `4220`.
+
+### 13.4 After a resume, a checkpoint differs from the uninterrupted run's in the last bit of some positions
+
+- **Who:** Python API models, and data models through it; volume and surface molecules.
+- **Run (2026-11-30):** mode A of `checkpoint_logs/schedule_checkpoint_2026-11-25_model.py` saved
+  `it_20` and `it_21`. Resuming from `it_20` (`resume_A20`) saved `it_21` again. Comparing the two
+  `it_21` checkpoints:
+  - **Count files:** all six are identical from 20 µs to 40 µs.
+  - **Positions:** those of 236 volume molecules and 52 surface molecules differ in the last bit, by at
+    most 2.2·10⁻¹⁶ µm.
+  - **`model.py`:** the resumed run's copy repeats the previous resume's `initial_*` values in its
+    `Config`, which are overridden a few lines later.
+- **Possible cause, not confirmed:** `initial_time` is written with the stream's default 6 significant
+  digits (`libmcell/api/python_exporter.cpp:198` in `mcell` `2096fed9`, before step 1; `gen_assign`,
+  `libmcell/api/python_export_utils.h:204-207`).
+  - The value 20 × 10⁻⁶ s is the double 1.9999999999999998·10⁻⁵, written as `2e-05`.
+  - `2e-05` is a different double, which reads back as 20.000000000000004 time steps.
+  - The molecules' times are written with 17 digits (`1.99999999999999982e-05`) and read back as
+    exactly 20.
+  - Whether this offset causes the position differences wasn't traced.
+- **Why it matters:** phase L1a of `PLAN_coupled_checkpoint.md` aims at a byte-identical resume.
+- **Status (2026-12-01): planned, in phase L1a.**
+  - The user's criteria decision 2A makes the molecules and the RNG state of later checkpoints part of
+    what a resumed run must reproduce byte for byte.
+  - So L1a traces the cause, fixes it, and adds a test.
+- **Status (2026-12-03): fixed in step 1 of stage 1.**
+  - A checkpoint's state is now in `simulation_state.bin` (doc 04 §3.8). It keeps positions and times
+    bit for bit, in internal units and iterations, and the iteration as an integer. Nothing is
+    converted to µm or seconds and back.
+  - The checkpoint's `model.py` no longer carries `initial_iteration` or `initial_time`:
+    `Model.load_checkpoint` sets them from the state file.
+  - Which of the two conversions caused the differences wasn't separated.
+  - **Tests:** `pymcell4_positive/2710`–`2715` require the resumed run's later checkpoints to equal
+    the uninterrupted run's byte for byte, with volume and surface molecules.
+
+### 13.5 A unimolecular reaction cancelled by its callback is still counted, and its reactant is removed
+
+- **Who:** Python API models with a reaction callback that returns True to cancel the reaction. It was
+  run with a unimolecular reaction of volume molecules (A → B).
+- **Documented:** "If True is returned, the reaction is cancelled, reactants are kept and products are
+  removed" (`libmcell/definition/model.yaml:364-365`).
+- **Run (2026-12-01, `q_rxn19/cancel.py`):** a callback cancelled every A → B reaction.
+  - B stayed at 0, so the products were removed.
+  - A fell from 1,000 to 698 at 19 µs and 465 at 40 µs, exactly as without cancelling, so the reactant
+    was removed too.
+  - `rxn_ab` counted the cancelled reactions: 302 at 19 µs and 535 at 40 µs.
+- **From the code:**
+  - **The count:** `outcome_products_random` increments the reaction count
+    (`src4/diffuse_react_event.cpp:2530-2539`) before it calls the callback, and a cancel doesn't undo
+    it (`:2936-2958`). This holds for every kind of reaction (read; run only for a unimolecular one).
+  - **The reactant:** `outcome_unimolecular` ignores the flags that keep the reactants (`ignoredA`,
+    `ignoredB`, `:3009`) and removes the molecule anyway (`:3023-3030`).
+- **Since when:** cancelling was added in `443c3e65` (2021-09-22).
+- **Tests:** `pymcell4_positive/1802_vol_rxn_callback_w_cancellation` cancels every second reaction of
+  a bimolecular reaction of volume molecules. It checks the number of callbacks and the visualization
+  output, not the counts.
+
+### 13.6 `SpeciesContainer::add` marks the species before a removable one as removable (libbng)
+
+- **Who:** MCell4 runs that create species, e.g. BNGL models; the Python API and MCell4's MDL path.
+  Volume and surface molecules alike.
+- **From the code:** `SpeciesContainer::add` sets the flag on `species.back()`
+  (`libbng/bng/species_container.cpp:45-47`) before it appends the new species (`:69`). So the species
+  added before a removable one becomes removable, and the new one doesn't.
+- **Seen (2026-12-03):** the checkpoint of iteration 40 of test
+  `pymcell4_positive/2713_resume_exact_bngl_species_ids` lists the seed species `B(a,d)` as
+  removable. The newest species, `A(b!1,c~1).B(a!1,d)` (ID 14), created during the run, isn't.
+- **Possible effects, not investigated:** species cleanup may remove a species that the model
+  defines, and keeps species it could remove.
+- **Checkpoints:** the restore sets each species' flags as saved, so a resumed run keeps the flags
+  the saving run had (doc 04 §3.8).
+- **Decided (the user, 2026-12-04, decision 3A):** fixed later, as its own change with its own gate,
+  because the fix changes which species cleanup removes in BNGL runs.
+
+### 13.7 CellBlender visualization files leave out species whose ID is at or above the number of species
+
+- **Who:** MCell4, both the Python API and MCell4's MDL path; volume and surface molecules. Runs in
+  which species cleanup removed species.
+- **From the code:** `VizOutputEvent::output_cellblender_molecules` groups the molecules by species ID
+  (`src4/viz_output_event.cpp:231-243`). Then it writes the species with IDs from 0 to `get_count()` − 1,
+  the number of species in the container (`:250`). Species cleanup removes species and doesn't reuse
+  their IDs, so species with higher IDs are left out.
+- **Seen (2026-12-03):** at iteration 40 of test 2713's model the species IDs were 0–5, 10, 13 and 14.
+  `Scene.cellbin.040.dat` has no molecules of species 10.
+- **ASCII visualization** writes every molecule in the container's order, with its species name
+  (`:180-218`), and isn't affected.
+- **Since when:** not traced.
+
+### 13.8 A debug dump of a release prints the partition ID as the wall index
+
+- `dump_cumm_area_and_pwall_index_pairs` prints `area_wall.second.first` both as `partition_id` and as
+  `wall_index` (`src4/release_event.cpp:52-54`). Only this debug output is affected.
+
+### 13.9 `Model.load_bngl` refuses a BNGL file with a named reversible rule
+
+- **Who:** Python API models that load a BNGL file whose reversible rule has a name, e.g.
+  `bind: A(b) + B(a) <-> A(b!1).B(a!1) kon, koff`.
+- **Run (2026-12-03):** `load_bngl` raises "ValueError: Adding object of object of ReactionRule with name
+  'bind' and canonical name 'A(b!1).B(a!1) -> A(b) + B(a)' caused an error, object with the same name is
+  already present but it is different." The same file without the name loads, as two one-way rules
+  without names. Files: the root's `/scratch/burak/nanobind/runs/step1_restore_2026-12-03/bngl_named_reversible/`.
+- **From the message:** the reversible rule becomes two one-way rules with the same name, and the second
+  is refused as a different object with a name already present (`libmcell/api/api_utils.h:102-106`).
+  Where the two rules are made wasn't traced.
+- **The wording** "object of object of" comes from the message's prefix plus `name_in_msg`, which starts
+  with "object of" too (`:79`, `:104`), since `24a631af` (2020-11-21).
+- **Status (2026-12-14):** the wording is fixed at the end of stage 1 (§13.19, the user's decision
+  4A of 2026-12-14): the message says "object of" once and shows both rules, the forward rule
+  `bind` with the reactants `A(b)` and `B(a)`, and the reverse one, of the same name, with the
+  reactant `A(b!1).B(a!1)` (`libmcell/api/api_utils.h:101-109`; that root's
+  `/scratch/burak/nanobind/end_stage1_probes/p139_named_rev/`). The refusal is still open. The
+  citations above are those of the code before that change.
+- **Tests:** no `.bngl` file in `mcell_tests/tests` has a named reversible rule.
+
+### 13.10 The sort by subpartition reads the species of defunct molecules, and one of its asserts is inverted
+
+- **Who:** MCell4 runs with `Config.sort_molecules` set (off by default; `libmcell/api/mcell4_converter.cpp:288`,
+  `src4/world.cpp:355`). Volume and surface molecules.
+- **From the code (not run):**
+  - `SortMolsBySubpartEvent::step` takes the species of every molecule of the partition, defunct ones too
+    (`src4/sort_mols_by_subpart_event.cpp:76-77`). Species cleanup may have removed a defunct molecule's
+    species.
+  - The assert `molecule_id_to_index_mapping.size() < m.id` (`:94`) is the wrong way round, so a debug
+    build would stop at the first molecule. Release builds compile it out.
+- **Since when:** not traced.
+
+### 13.11 After a reaction callback raises, a script that catches the error and continues gets no diffusion or reactions
+
+- **Who:** Python API models whose reaction callback raises, run by a script that catches the
+  exception and calls `Model.run_iterations` again. Tested with volume molecules; surface molecules and
+  wall-hit callbacks weren't tried.
+- **What:** the exception ends `run_iterations`. After it, molecules no longer diffuse or react, and
+  nothing says so: `run_iterations(20)` returns 20, but the count of B stays at 1 and an A molecule
+  doesn't move. At exit, nanobind reports leaked instances (§13.1). Run on 2026-12-07, `mcell`
+  568805c4: 100 A -> B in a closed 1 um box, a callback that raises once; that root's
+  `checkpoint_logs/callback_raise_2026-12-07/` (`model.py`, `output.txt`).
+- **From the code:** `Scheduler::handle_next_event` has taken the event out of the calendar; when its
+  `step()` raises, the event is neither put back nor deleted (`src4/scheduler.cpp:375-384`), so the
+  diffusion and reaction event is lost. Since step 3 (decision 6A of the third round, 2026-12-07),
+  the same code clears the event being executed and deletes a checkpoint save that raised, whose
+  requests the save has ended; any other event is lost, as before.
+- **Since when:** not traced; the lost event is older than the checkpoint work.
+
+### 13.12 A reaction callback can call `Model.run_iterations` and `Model.end_simulation`
+
+- **Who:** Python API models whose reaction callback calls `Model.run_iterations` or
+  `Model.end_simulation`. Tested with volume molecules only; wall-hit callbacks and surface molecules
+  weren't tried.
+- **Decided:** recorded, documented and not fixed (the user's decision 7A of 2026-12-07, before step
+  4 of stage 1, when step 4 refused these calls from checkpoint functions). A fix comes later, as its
+  own change with its own gate.
+- **What** (runs on 2026-12-07, `mcell` 263cce9f: 100 A -> B in a closed 1 um box, seed 1, the call
+  made from the callback of a reaction in iteration 10; that root's
+  `checkpoint_logs/reaction_callback_calls_2026-12-07/`, `probe_*.py` and their outputs):
+  - **`run_iterations(1)`** runs one iteration inside the reaction's event and returns 1; the outer
+    `run_iterations(40)` goes on and returns 40, with a count file of 41 rows.
+  - **After it, `save_checkpoint()` no longer waits for the next iteration.** Called from a reaction
+    callback in iteration 15, it saved `it_15` at once, in the middle of the iteration, without the
+    line "Saving scheduled checkpoint". Without the nested call, the same request was saved at the
+    start of iteration 16 (`it_16`).
+  - **`end_simulation()`** ends the simulation inside the reaction's event: "Iteration 11, simulation
+    finished successfully", and the run report says the run finished. The outer `run_iterations(40)`
+    still runs iterations 11 to 39 and returns 40, but the count file has the rows of iterations 0 to
+    10 only. The script's own `end_simulation()` afterwards does nothing.
+  - **Refused already:** `initialize()` ("Model.initialize() can be called only once") and
+    `load_checkpoint()` ("Model.load_checkpoint() cannot be called after model is initialized.").
+- **From the code:**
+  - `Model::run_iterations` (`libmcell/api/model.cpp:656-679`) doesn't check whether iterations are
+    running. Its flag `iterations_running`, which makes `save_checkpoint` wait for the next iteration
+    (`:1176-1185`), is set and cleared by an RAII object, so the nested call clears it when it returns,
+    while the outer call still runs.
+  - `World::end_simulation` (`src4/world.cpp:644-702`) runs `run_n_iterations(1, true)`, closes the
+    count files (`flush_and_close_buffers`), writes the run report's end and sets `simulation_ended`.
+    Nothing tells the outer `run_n_iterations`, which goes on. `Model::end_simulation` also removes
+    MCell's handlers of the checkpoint signals (`libmcell/api/model.cpp:691`); signals during the
+    remaining iterations weren't tried.
+- **Since when:** not traced; both calls are older than the checkpoint work.
+
+### 13.13 A wall-hit callback's context changes its reference count without the GIL
+
+- **Who:** Python API models with a wall-hit callback (`Model.register_mol_wall_hit_callback`, which
+  reports hits of volume molecules) whose `context` another Python thread uses while
+  `run_iterations` runs. Found by reading the code in step 4 of stage 1 (2026-12-07); not run.
+- **Decided:** recorded here, and fixed later in its own step (the user's decision 2A of the second
+  round of 2026-12-07, after step 4's gate).
+- **What:** `Callbacks::do_individual_mol_wall_hit_callback` takes its `MolWallHitCallbackInfo` by
+  value (`libmcell/api/callbacks.h:260-261`). Its caller makes the copy, the callback and its
+  `context`, an `nb::object` (`libmcell/api/callbacks.cpp:114`, `:119`), before the function takes
+  the GIL (`:129`), and the copy is destroyed after the GIL is released. `run_iterations` runs the
+  simulation with the GIL released (`libmcell/api/model.cpp:673`), so other Python threads run
+  meanwhile.
+  - nanobind's function wrapper takes the GIL for its copy and its destructor
+    (`libs/nanobind/include/nanobind/stl/function.h:29-48`), so the callback itself is safe.
+  - `nb::object`'s copy constructor and destructor don't
+    (`libs/nanobind/include/nanobind/nb_types.h:243-245`). With `NDEBUG`, as MCell is built, they are
+    a plain `Py_XINCREF` and `Py_XDECREF` (`:212-228`), so an update of the context's reference count
+    can be lost while another thread changes it, and the context can be freed too early or never.
+    Without `NDEBUG`, nanobind checks the GIL there and stops the process
+    (`libs/nanobind/src/common.cpp:1170-1176`).
+  - The reaction callback takes its info by reference (`libmcell/api/callbacks.cpp:157`), and step
+    4's checkpoint function copies its list with the GIL held (`:197-211`).
+- **Since when:** not traced; the parameter by value is older than the checkpoint work.
+
+### 13.14 A `Species` ignores its diffusion values when they are set after its constructor
+
+- **Who:** Python API models that set `diffusion_constant_3d`, `diffusion_constant_2d`,
+  `custom_time_step` or `custom_space_step` on a simple `Species` (one made from a name) after
+  creating it, before `initialize()`: on a fresh model and on a resume alike. Run with volume
+  molecules; surface molecules take the same path (read, not run).
+- **Decided:** recorded here, and fixed later as its own change (the user's decision 16A of
+  2026-12-08, before step 5 of stage 1). Until then, the docs say to set D on a resume through
+  `ElementaryMoleculeType`.
+- **Runs (2026-12-08, `mcell` a5aa159c):**
+  - **Fresh model:** `Species('p', diffusion_constant_3d = 0)`, 20 volume molecules released in a
+    1 µm box, then `p.diffusion_constant_3d = 1e-6` before `initialize()`. None of the 20 moved in 5
+    iterations, and the run reports 0 diffusion calls. No message says that the value was ignored.
+  - **Resume:** the same set on a checkpoint's species `p`, whose volume molecules were parked at the
+    save, left all 50 in place. The same value set on the species' `ElementaryMoleculeType`
+    (`Model.find_elementary_molecule_type('p')`) does reach the run.
+- **From the code:**
+  - the constructor of a simple species makes its `ElementaryMoleculeType` from the species' values
+    (`libmcell/api/species.h:122-134`). Only `set_name` makes it again (`:45-50`);
+  - `MCell4Converter::convert_species` first takes D from the species (`libmcell/api/mcell4_converter.cpp:457`,
+    `:461`), but `finalize_species` (`:526`) computes D again from the molecule type
+    (`libbng/bng/species.cpp:258-262`), which still holds the constructor's value.
+- **Since when:** the molecule type is made in the constructor since `47e493b8` (2020-04-22, "Added
+  support for simple species").
+
+### 13.15 Every resume prints a negative "Simulation CPU time without iteration 0"
+
+- **Who:** MCell4 runs that start after iteration 0: resumes from a checkpoint, on the Python API.
+  Only stdout is affected; no output file.
+- **Decided:** recorded here, and fixed later as its own change (the user's decision 16A of
+  2026-12-08).
+- **Seen (2026-12-08):** every resume of that day's probes printed, at its end, e.g. "Simulation CPU
+  time without iteration 0 = -9.40577e+07 (user) and -9.40587e+07 (system)". The value differed from
+  run to run.
+- **From the code** (`mcell` a6644e05, before the fix): `it1_start_time` is set only when iteration
+  1 follows iteration 0 (`src4/world.cpp:471-475`), and nothing else initializes it.
+  `World::end_simulation` prints the difference anyway (`:673-675`). The flag `it1_start_time_set`,
+  set at `:472`, is never read.
+- **Since when:** `0734be05` (2020-12-07, "Added reporting of simulation time without iteration 0").
+- **Status (2026-12-14): fixed at the end of stage 1** (the user's decision 1B of 2026-12-14, in that
+  root's `PLAN_coupled_checkpoint.md`):
+  - The value was read from an uninitialized variable: valgrind reported "Conditional jump or move
+    depends on uninitialised value(s)" in `World::end_simulation`, from the heap allocation of
+    `new World` in `Model::initialize`.
+  - `end_simulation()` prints the line only when `it1_start_time_set` is set
+    (`src4/world.cpp:684-688`), as MCell3's engine does (`src/mcell_run.c:810-818`).
+  - It also prints MCell3's "Initialization CPU time" (`src4/world.cpp:676-678`): the process's CPU
+    time from its start to `World::start_simulation_cpu_time` (`:404-407`), where "Simulation CPU
+    time" starts. `init_simulation` calls it (`:379`), which ends the initialization of MCell4's MDL
+    path, and `Model.initialize()` calls it again at its end (`libmcell/api/model.cpp:574`). So a
+    resume's `load_checkpoint()` and restore of the molecules count as initialization, as in MCell3
+    (`src/mcell_init.c:400`); before, the restore counted as simulation.
+  - **Test:** `nutmeg4_pymcell4/2794`: a run that saves at iteration 1 and stops at 5, and both
+    checkpoints resumed. Three lines of each of the first two kinds, two "without iteration 0"
+    lines, and no negative value.
+
+### 13.16 A reversible rule's `rev_name` names its forward reaction, and its reverse reaction has no name
+
+- **Who:** Python API models with a reversible `ReactionRule`, of volume or surface molecules: the
+  names of its two BNG reactions. For a reversible intermembrane surface reaction, also the flags
+  of its reverse reaction (read, not run).
+- **Decided:** recorded here, and fixed later as its own change (the user's decision 7A of the third
+  round of 2026-12-08, after step 5's gate).
+- **Seen (2026-12-08, the build of step 5's third round):** a rule `c_d` with `rev_name = 'd_c'`,
+  volume molecules c ⇄ d, exported with `Model.export_data_model()` after `initialize()`: the data
+  model names the reaction c → d `d_c`, and d → c has the name ''.
+- **From the code** (`libmcell/api/mcell4_converter.cpp`, `MCell4Converter::convert_rxns`):
+  - the forward reaction gets `ReactionRule.name` (`:745-751`). The reverse reaction's block then
+    sets `rxn.name = r->rev_name`, the forward reaction's name again, or `rxn.set_automatic_name`
+    when `rev_name` is unset (`:772-777`); `rxn_rev.name` is never set;
+  - in the same block, a reversible intermembrane surface reaction calls
+    `rxn.set_is_intermembrane_surf_rxn()` and sets `rxn`'s reactant orientations to none (`:761-765`),
+    as `:732-738` already did for the forward reaction; `rxn_rev` gets neither;
+  - the names are read by the data model export (`src4/bng_data_to_datamodel_converter.cpp:238`)
+    and by that of a count of a reaction, which requires one
+    (`src4/mol_or_rxn_count_event.cpp:208-209`).
+- **Since when:** the names since `d9f3d8b5` (2020-06-02, "Added name for rxns in rev direction, fixed
+  conversion"), the intermembrane block since `e262948d` (2020-12-15, "Preparation for intermembrane
+  surf-surf reactions").
+
+### 13.17 A `Species` made from `elementary_molecules` without a name is exported as `name = 'unset'`
+
+- **Who:** Python API models with a `Species` made from `elementary_molecules` and no `name`; run
+  with volume molecules. Their checkpoints can't be resumed through their own `model.py`.
+- **Decided:** recorded here, and fixed later as its own change (the user's decision 7A of the third
+  round of 2026-12-08, after step 5's gate).
+- **Seen (2026-12-08, the build of step 5's third round):** `Species(elementary_molecules =
+  [A.inst()])`, released in a 1 µm box: its `name` is `'unset'` before and after `initialize()`, and
+  `Model.save_checkpoint` writes `species_unset = m.Species(name = 'unset')` into the checkpoint's
+  `subsystem.py`. Running the checkpoint's `model.py` stops there: "ValueError: Exactly one of name
+  or elementary_molecules must be set for Species."
+- **From the code** (`mcell` 80adbada, before the fix): `Species::export_to_python` writes only the
+  name (`libmcell/api/species.cpp:80-86`), and its `assert(is_set(name))` (`:82`) is not in release
+  builds. `'unset'` is the API's text for an unset string (`STR_UNSET`,
+  `libmcell/api/api_common.h:57`), so the constructor of the exported line finds neither a name nor
+  molecules.
+- **The dropped `compartment_name`** (found 2026-12-14, before the fix; the user's decision 3A of
+  that day's first round): the export didn't write `compartment_name` either, so a species whose
+  name doesn't hold its compartment lost it. `Species(name = 'A', compartment_name = 'CP')`, as a
+  declaration or as a simple species with D, released into the compartment's box (volume
+  molecules): the checkpoint's own `model.py` stops at `initialize()` with "RuntimeError:
+  Compartment for release site relA was not set." (that root's
+  `/scratch/burak/nanobind/end_stage1_probes/p1317_named_cp/`).
+- **Since when:** `eb328e72` (2020-12-28, "Added BaseExportClass to define export interface and
+  polished subsystem export, …").
+- **Status (2026-12-14): fixed at the end of stage 1** (the user's decisions 2A and 3A of 2026-12-14,
+  in that root's `PLAN_coupled_checkpoint.md`):
+  - `Species::export_to_python` writes a species without a name under its BNGL string
+    (`to_bngl_str()`), as its `name` and in its variable name, e.g.
+    `species_C_ps_b_bond_1_pe__D_ps_c_bond_1_pe_ = m.Species(name = 'C(b!1).D(c!1)')`. The running
+    model's object keeps its unset name (`libmcell/api/species.cpp:75`).
+  - It writes `compartment_name` when it is set (`:89-91`). Where the name holds a compartment too,
+    e.g. `A@CP`, the two are the same: the constructor refuses different ones
+    (`libmcell/api/complex.cpp:155-159`).
+  - A species made by `Complex.as_species()`, whose name stays unset (§13.21), is written the same
+    way.
+  - **Test:** `pymcell4_positive/2737`: species without a name, `A` with `compartment_name` (volume
+    molecules), `S` (surface molecules), the complex `C(b!1).D(c!1)` and `F` from `as_species()`
+    (volume molecules), and the named `E` with `compartment_name` (volume molecules). Stopped at
+    iteration 5 and resumed through the checkpoint's own `model.py`, the run writes the
+    uninterrupted run's 39 count, visualization and checkpoint files byte for byte, and its last
+    frame and counts match the references. On the build before the fix it fails with the
+    `ValueError` above; with the `compartment_name` line disabled, with "RuntimeError: Compartment
+    for release site rel_a was not set."
+
+### 13.18 On a resume, a diffusion value set on a species' own molecule type raises `ValueError`
+
+- **Who:** resumed models of the Python API, and of data models converted without BNGL, that set a
+  diffusion value through `model.find_species('a').elementary_molecules[0].elementary_molecule_type`
+  before `initialize()`; seen with volume molecules. A checkpoint of a data model exported with
+  BNGL (`-b`) holds no species (`subsystem_species = []`, e.g. that of test
+  `data_model/3520_calbindin_vdccs`), so the route doesn't exist there (corrected on 2026-12-14;
+  this line said "Python API and data models alike").
+- **Decided:** recorded here (the user's decision 18A of 2026-12-09, before step 6's code).
+- **Seen (2026-12-09, `mcell` c0254ae7):** copies of test `data_model_pymcell4/0840`'s checkpoint
+  `it_05` (10 volume molecules A), whose `model.py` changes D after `load_checkpoint()`, in that
+  root's `/scratch/burak/nanobind/step6_probes/resume_d/`:
+  - `species/`, `diffusion_constant_3d = 0` set on the species' own molecule type: `initialize()`
+    raises "ValueError: Adding object of ElementaryMoleculeType with name 'A' and canonical name 'A'
+    caused an error, object with the same canonical name is already present but it is different",
+    with the existing type's `diffusion_constant_3d=1e-06` and the new one's 0;
+  - `find/`, the same through `model.find_elementary_molecule_type('A')`: applied, 0 of 10 molecules
+    moved;
+  - `none/`, no change: 10 of 10 moved.
+- **From the code** (`mcell` 494ca974, before the fix): the checkpoint's `subsystem.py` defines A
+  twice: as `Species(name = 'A')`, whose constructor makes the species' own molecule type, and as
+  `ElementaryMoleculeType(name = 'A', diffusion_constant_3d = …)` in the subsystem's list.
+  `Subsystem::unify_and_register_elementary_molecule_types` (`libmcell/api/subsystem.cpp:68-136`)
+  puts the list's type into the species when both have the same contents (`:87-101`) or when the
+  species' type has no numerical value set (`:103-119`). A diffusion value set on the species' type
+  makes it neither, so the function adds it to the list (`:133`), and
+  `append_to_vec_canonical_name` refuses a second 'A' with other contents
+  (`libmcell/api/api_utils.h:84-90`).
+- **Before the fix (2026-12-09):** the templates of `custom_resume_and_run` (step 6, decision 10A)
+  and, since decision 2A of the second round of 2026-12-09, of `custom_init_and_run` set D through
+  `model.find_elementary_molecule_type('a')`, which returns the list's type. Since that decision it
+  also finds, before `initialize()`, the molecule type of a simple species that isn't in the list
+  yet (`libmcell/api/subsystem.cpp:44-65`), as in a fresh run of a data model exported without
+  BNGL (doc 04 §3.8, "The resume"). Setting a value on the species' own molecule type still raises
+  the error above on a resume: probe of 2026-12-09 on that round's build (that root's
+  `/scratch/burak/nanobind/step6_r2/probe_1318/`, test 0860's model converted without BNGL,
+  stopped at iteration 5 and resumed through `custom_resume_and_run`): `species/` raises it at
+  `initialize()`; `find/`, D = 0 through `find_elementary_molecule_type('A')`: 0 of 57 volume
+  molecules A moved; `none/`: 57 of 57 moved.
+- **Since when:** `eb328e72` (2020-12-28), which brought `unify_and_register_elementary_molecule_types`.
+- **Status (2026-12-14): fixed at the end of stage 1** (the user's decision 3A of the second round of
+  2026-12-14, in that root's `PLAN_coupled_checkpoint.md`):
+  - `Model.load_checkpoint()` points each species' molecule type that has no values set at the
+    list's molecule type of that name when that one has values
+    (`Subsystem::link_species_to_listed_elementary_molecule_types`,
+    `libmcell/api/subsystem.cpp:171-194`), after the load's checks and before the marks of what the
+    resumed model keeps (`libmcell/api/model.cpp:1353-1354`). It is the half of `initialize()`'s
+    rule by name that keeps the list's type whole (`subsystem.cpp:138-145`); the list doesn't
+    change.
+  - A checkpoint writes its species by name (§13.17), and the parse of a name gives molecule types
+    without values, so every species of a checkpoint gets the list's types. A value set through
+    the species' molecule type is then set on the list's type, the one that
+    `find_elementary_molecule_type` returns, and `initialize()` finds that object in the list
+    (`:108-111`).
+  - **Test:** `pymcell4_positive/2738`: 50 volume molecules A and 30 surface molecules S, stopped at
+    iteration 5 and resumed three ways through `custom_resume_and_run`: D = 0 set through the
+    species' molecule types, the same through `find_elementary_molecule_type`, no change. The first
+    two give the same 25 count, visualization and checkpoint files, in which no molecule moves
+    after iteration 5; the third gives the uninterrupted run's files byte for byte. On the build
+    before the fix, the first case stops at `initialize()` with the `ValueError` above (D 1e-06
+    against 0); with D = 1e-7 for A in the first case, the comparison of the first two fails; with
+    D = 1e-6 in the second case, the check that nothing moves fails.
+
+### 13.19 `initialize()` replaces a molecule type with components by a species' type without them
+
+- **Who:** Python API models, fresh runs and resumes, whose list holds a molecule type with
+  components and no numerical value set, e.g. from a BNGL file without `MCELL_DIFFUSION_CONSTANT_*`
+  parameters, and that also define a simple species of that name with a value,
+  `Species('A', diffusion_constant_3d = …)`; volume or surface molecules. Data models converted with
+  BNGL (`-b`) aren't affected: their `subsystem.py` sets every molecule type's diffusion constant
+  before `custom_config` runs (`utils/data_model_to_pymcell/bngl_generator.cpp:139-156`).
+- **Decided:** fixed at the end of stage 1, as its own change after §13.18 (the user's decision 4A
+  of 2026-12-14, in that root's `PLAN_coupled_checkpoint.md`).
+- **Seen (2026-12-14, `mcell` a6644e05):** that root's
+  `/scratch/burak/nanobind/end_stage1_probes/p_defs/` (`defs.py`, `defs2.py`), a BNGL file with
+  `A(b)`, `B(a)` and `A(b) + B(a) -> A(b!1).B(a!1)`, the diffusion constant of B set through
+  `find_elementary_molecule_type`, plus `Species('A', diffusion_constant_3d = 1e-6)`; volume
+  molecules:
+  - 200 A and 200 B(a) in a 0.3 µm box: no error, and no complex in 20 iterations. After
+    `initialize()` the list's A has no component. With the diffusion constant of A set through
+    `find_elementary_molecule_type` instead: 2 complexes;
+  - with a release of `A(b)`: `initialize()` stops with "ReleaseSite 'rel_0': complex 'A(b)' must
+    be fully qualified (all components must be present and their state set)."
+- **From the code** (`mcell` 8ac34f5e, before the fix):
+  `Subsystem::unify_and_register_elementary_molecule_types` replaces the list's type by the
+  species' own type when the list's type has no numerical value set and the species' type has one
+  (`libmcell/api/subsystem.cpp:121-127`), whatever their components; a simple species' own type
+  has none.
+- **Also** (`mcell` 8ac34f5e, before the fix): when two definitions have the same name and
+  different canonical names, which happens
+  when their components differ, the error "Adding object of object of ElementaryMoleculeType with
+  name 'A' and canonical name 'A' caused an error, object with the same name is already present
+  but it is different." (`libmcell/api/api_utils.h:103-105`) shows neither definition. The other
+  two forms show both (`:50-55`, `:86-90`).
+- **Since when:** the replacement since `6bfa479d` (2021-01-27, "Parsing BNGL name directly in
+  Complex ctor independently on subsystem"); the message since `24a631af` (2020-11-21).
+- **Status (2026-12-14): fixed at the end of stage 1** (the user's decision 4A of 2026-12-14, in
+  that root's `PLAN_coupled_checkpoint.md`):
+  - `unify_and_register_elementary_molecule_types` replaces the list's type by a species' type only
+    when both have the same components, which their canonical names compare
+    (`libmcell/api/subsystem.cpp:150-155`): a canonical name holds the name and the sorted
+    components with their sorted states (`libmcell/api/elementary_molecule_type.cpp:89-97`).
+  - Otherwise `initialize()` raises a `ValueError` (`get_components_differ_message`,
+    `subsystem.cpp:70-89`). For test 2795's model, its first line is "Molecule type 'A' is defined
+    twice with different components: as A(b) in elementary_molecule_types, with no diffusion
+    constant or other value set, and as A in Species 'A', with values set. Model.initialize()
+    cannot use the species' definition, because the components of 'A' would change. Set the
+    values through Model.find_elementary_molecule_type('A') instead, which returns the molecule
+    type in elementary_molecule_types."; both definitions follow, as `to_str()` prints them.
+  - A list type without components and without values is still replaced by a simple species' type
+    with values: BNGL `A` and `Species('A', diffusion_constant_3d = 1e-6)`, 20 of 20 volume
+    molecules moved. The route that the message names, D set through
+    `find_elementary_molecule_type` and a release of `A(b)`: 20 of 20 moved (that root's
+    `/scratch/burak/nanobind/end_stage1_probes/p2795_ok/`).
+  - The one-line form says "object of" once and shows both definitions, as the form for the same
+    canonical name does (`libmcell/api/api_utils.h:101-109`). It is also the message of §13.9.
+  - **Test:** `nutmeg4_pymcell4/2795`: that model, whose error isn't caught (exit code 1, the
+    message and both definitions in stderr), and, before it, a second molecule type `A` without
+    the component `b` added to another model (the one-line form, printed into stdout); 18 checks.
+    The exit code is checked explicitly: `includes = ["exit_code_1"]` adds no check, because
+    `tester_nutmeg.py` compares that list with a string (`mcell_tests/scripts/tester_nutmeg.py:360`).
+    On the build before the fix, the test fails at its second check (the old one-line form); its
+    18 checks applied to that build's output with the tester's rule: 16 fail
+    (`/scratch/burak/nanobind/end_stage1_probes/p2795_old/`).
+
+### 13.20 Values set on the molecule types of rules, releases, counts and surface classes are ignored without a message
+
+- **Who:** Python API models, fresh runs and resumes; volume or surface molecules.
+- **Decided:** recorded here, and fixed after stage 1 (the user's decision 5A of 2026-12-14).
+- **Seen (2026-12-14, `mcell` a6644e05, `p_defs/`):** the list's A has the diffusion constant
+  1e-6; volume molecules:
+  - 9e-6 set on the molecule type of a reaction rule's reactant,
+    `r.reactants[0].elementary_molecules[0].elementary_molecule_type`, or 7e-6 on that of a
+    release's `Complex('A')`: no message, and the run uses 1e-6 (`defs.py`, cases b and i);
+  - a second `ElementaryMoleculeType('A', diffusion_constant_3d = 2e-6)`, never added to the model,
+    used in a rule and in a release: no message, and the run uses 1e-6 (`defs3.py`).
+- **From the code:** every object made from a BNGL string gets molecule types of its own:
+  `Complex::postprocess_in_ctor` parses the string in a `BNGData` of its own
+  (`libmcell/api/complex.cpp:141-152`), and `Complex::construct_from_bng_cplx` makes a new
+  `ElementaryMoleculeType` for each molecule (`:58-59`), for the rules of BNGL files too. Only the
+  species' types are reconciled with the list's (§13.18, §13.19). The conversion of rules, releases,
+  counts and surface classes finds the type by its name and reads no value of the copy
+  (`libmcell/api/bng_converter.cpp:106-171`; `BNGData::find_or_add_elem_mol_type`,
+  `libbng/bng/bng_data.cpp:137-150`). It doesn't compare components either (the "TODO LATER" at
+  `libbng/bng/bng_data.cpp:138-139`).
+- **A fix:** the conversion could refuse a copy whose values that are set differ from those of the
+  model's type of that name. Components can't be compared the same way, because a rule's pattern
+  may list fewer of them.
+
+### 13.21 `Complex.as_species()` leaves the name unset, against its documentation
+
+- **Who:** Python API models that make a species from a complex without a name; volume or surface
+  molecules.
+- **Decided:** recorded here, and fixed after stage 1 (the user's decision 6A of 2026-12-14). A
+  checkpoint of such a species resumes since the fix of §13.17, which writes it under its BNGL
+  string.
+- **Seen (2026-12-14, `mcell` a6644e05, that root's
+  `/scratch/burak/nanobind/end_stage1_probes/p_as_species/`):**
+  `m.Complex(elementary_molecules = [A.inst()]).as_species().name` is `'unset'`, while
+  `to_bngl_str()` gives `'A'`. A complex with a name gives a species with that name.
+- **From the code:** the documentation says "'name' is set to value returned by 'to_bngl_str()'"
+  (`libmcell/definition/subsystem.yaml:291-296`). The constructor `Species(Complex&)` passes
+  `to_bngl_str()` to `GenSpecies`, then resets every attribute and copies only the complex's
+  `name`, `elementary_molecules` and `orientation` (`libmcell/api/species.h:31-43`).
+- **Tests:** none calls `as_species()`.
+- **Since when:** `429a3c97` (2020-10-05, "Added ComplexInstance.as_species …"), which resets the
+  attributes and copies the complex's attributes.
+
+### 13.22 `includes = ["exit_code_1"]` in a test's `test_description.toml` adds no check
+
+- **Who:** the tests that `tester_nutmeg.py` runs, of `mcell_tests` and `mcell_tests_private`, whose
+  `test_description.toml` has the line: their exit code is checked only by a check of their own.
+  No result of MCell is affected, only what the suite checks.
+- **Decided:** recorded here (the user, 2026-12-14, after change 4 of the end of stage 1: "record
+  exit_code_1 in the TODO").
+- **Seen (2026-12-14):** `nutmeg4_pymcell4/2110_description_check_bngl` has the line and its own
+  check of exit code 0, and passes (gate `end1_c3_2026-12-14` in that root's `checkpoint_logs/`).
+  In `mcell_tests/tests`, 154 `test_description.toml` files have the line: 135 without their own
+  check of exit code 1, whose exit code is therefore not checked, and 21 with a check of exit code
+  0; in `mcell_tests_private/tests`, 2, both without. Test `nutmeg4_pymcell4/2795` checks its exit
+  code 1 by a check of its own for this reason (§13.19).
+- **From the code:** `TestDescriptionParser` adds the check of exit code 1 only when
+  `top_dict['includes'] == 'exit_code_1'` (the `mcell_tests` repository's
+  `scripts/tester_nutmeg.py:358-364`); the `toml` package (`:18`) reads `["exit_code_1"]` as a
+  list, which never equals that string.
+- **A fix:** test whether the list holds `'exit_code_1'`. The 21 tests with a check of exit code 0
+  would then have two checks that contradict each other and fail, unless the line goes; each of
+  the 137 others must be run to see whether it exits with 1.
+- **Since when:** `034efae4` (2019-09-09, "All nutmeg_negative tests pass now.") in `mcell_tests`.
+
+### 13.23 An `ElementaryMoleculeType` with both a custom time step and a custom space step uses the time step, without a message
+
+- **Who:** Python API models, fresh runs and resumes; volume or surface molecules. A resume changes
+  these values on the species' own molecule type (that root's `DESIGN_checkpoint_api.md` §4.2; a
+  `Species` ignores them once made, §13.14), so a resume that replaces a custom time step by a
+  custom space step meets it.
+- **Decided:** recorded here (the user's decision 2A of 2026-12-14, in the second round of the check
+  of the tests at the end of stage 1). A fix, such as a refusal like `Species`'s, is to be discussed
+  later.
+- **Seen (2026-12-14, `mcell` 43905b00, that root's
+  `/scratch/burak/nanobind/probe_custom_steps/probe.py`):** the model of test
+  `pymcell4_positive/2739`, whose volume molecules L and surface molecules S have a custom time step
+  of 5 iterations, resumed from its checkpoint at iteration 33 and stopped at a checkpoint at
+  iteration 44 (the last count before it is at 40):
+  - a custom space step set on each molecule type as well (0.042 µm for L, 0.0105 µm for S): every
+    L and S not at a pending reaction has its next step at 45, as with the time step alone, where
+    the space steps alone give 46.927 and 47.019 (`both_set`);
+  - the time step set to 0 instead of `m.FLT_UNSET`, and the space steps: they are at 44, at the
+    model's time step, and the space steps are ignored again (`time_step_0`).
+
+  2739 sets the time step to `m.FLT_UNSET` before it sets the space step; without that line, its
+  check fails (L at 45).
+- **From the code:** the conversion passes the custom time step when it is set, and the custom
+  space step only otherwise (`libmcell/api/bng_converter.cpp:131-135`). Every value but `FLT_UNSET`
+  counts as set, 0 too (`libmcell/api/api_common.h:94-96`), and libbng reads 0 as "not set", so the
+  molecule type gets the model's time step (`libbng/bng/elem_mol_type.cpp:101-123`). `Species`
+  refuses both (`libmcell/api/species.h:117-120`); `ElementaryMoleculeType` has no such check. The
+  documentation of both attributes says to set only one (`libmcell/definition/subsystem.yaml:135-147`);
+  that of `custom_time_step` names `custom_time_step` where it means `custom_space_step` (`:140`, and
+  `:363` for `Species`).
+- **Since when:** not traced; the conversion moved to `BNGConverter` in `6ff7a88f` (2021-01-28).
+
+### 13.24 The memory limit ends the process from the timer's thread
+
+- **Who:** Python API models that set `Config.memory_limit_gb`, fresh runs and resumes; volume and
+  surface molecules alike. Only the Python API sets the limit
+  (`libmcell/api/mcell4_converter.cpp:416`).
+- **Decided:** recorded here (the user's decision 3A of 2026-12-14, in the second round of the check
+  of the tests at the end of stage 1).
+- **From the code:** `World::init_simulation` starts the check (`src4/world.cpp:394`). A
+  `CppTime::Timer` thread runs it at once and then every 30 s (`src4/memory_limit_checker.cpp:28`,
+  `:60-61`, `:98`). Over the limit, unless a count event is running (`:82-85`), it calls
+  `World::fatal_error` (`:87-90`) in that thread. `fatal_error` prints the message, flushes and
+  closes the count buffers, and calls `exit(1)` (`src4/world.cpp:637-641`), while the main thread
+  goes on with its iteration or with the Python script. A running count event puts the exit off to
+  the next check, 30 s later, and sets the flag `over_limit` (`:92-94`), whose reader
+  `is_over_memory_limit()` (`src4/memory_limit_checker.h:40-42`) has no caller.
+- **Seen (2026-12-14):** test `pymcell4_positive/2733`'s case `memory_limit` (`memory_limit_gb = 0`
+  set on a resume) ends with exit code 1 and "error: Memory limit of 0 GB reached, …" on stderr. The
+  test waits 10 s right after `initialize()`, before it reads the model, because the exit can come
+  at any point of the main thread's work. `nutmeg4_pymcell4/0200_memory_limit` (a limit of 1 GB)
+  passes (gate `end1_tests_2026-12-14`).
+- **A fix:** the timer thread only sets the flag, and the main loop checks it at the start of each
+  step and ends the run there, as it does for a checkpoint signal (`check_checkpointing_signal`,
+  `src4/world.cpp:457`).
+- **Since when:** `997a8e79` (2020-12-08, "Added periodic memory limit checking").
+
+### 13.25 Every model without a bimolecular volume reaction is warned that `use_expanded_list` is off, which MCell4 did itself
+
+- **Who:** MCell4 on all three front ends, in fresh runs and resumes: Python API models, data models
+  (`data_model_to_pymcell`) and MDL files on MCell4's MDL path (`mcell -mcell4`), whenever no
+  reaction has two volume molecules as its reactants. It isn't tied to checkpoints. MCell3's engine
+  (`mcell file.mdl`) doesn't print it.
+- **What:** such a run prints, before its first iteration, "Warning: configuration
+  'use_expanded_list' (ACCURATE_3D_REACTIONS) set to false is compatible with MCell3 only in simple
+  cases without volume reactions and usually MCell4 produces different results. …". The model set
+  nothing; MCell4 turned the option off itself.
+- **Decided:** recorded here, nothing fixed (the user's decision 9A of 2026-12-16, on the outline of
+  the checkpoint page at the end of stage 1).
+- **From the code:** the Python API's conversion turns the option on
+  (`libmcell/api/mcell4_converter.cpp:408-409`, "this option in MCell3 was removed in MCell4") and,
+  after the reactions, off again when there is no bimolecular volume reaction, as an optimization
+  (`:86-95`). For MDL files, MCell3's initialization does the same (`src/init.c:584-607`), and
+  MCell4's MDL path copies its value (`src4/mcell3_world_converter.cpp:333`). `World::init_simulation`
+  prints the warning whenever the option is off (`src4/world.cpp:384-391`), so it can't tell this
+  optimization from an MDL file that sets `ACCURATE_3D_REACTIONS = FALSE` (`src/mdlparse.y:1074`),
+  the case the warning was written for.
+- **What the option does:** when on, each wall is also listed in the subpartitions within the
+  reaction radius (`src4/geometry_utils.inl:140-142`), the search for a volume molecule's reaction
+  partners also covers the neighbouring subpartitions (`src4/collision_utils_subparts.inl:191-196`,
+  `:281-286`, `:292-297`), and `exact_disk` doesn't treat subpartition boundaries as walls
+  (`src4/exact_disk_utils.inl:1114-1115`). Whether turning it off changes the results of a model
+  without bimolecular volume reactions wasn't checked.
+- **Seen** (2026-12-16, in `/scratch/burak/nanobind/docs_probe_2026-12-16/`): `expanded_list_py/`
+  (Python API: `a -> b` prints it, `a + a -> b` doesn't), `expanded_list_mdl/` (the same on MCell4's
+  MDL path; MCell3's engine prints it for neither), and every run of `example_probe/` (only `a -> b`).
+- **Since when:** the warning since `86fef945` (2020-10-01; added in `83f4c129`, 2020-07-15, and
+  removed in `b8310652`, 2020-09-30); the conversion's optimization at least since `d42253e8`
+  (2020-07-03).
+
+---
+
+## 14. Checkpoints: changes a resume doesn't support yet (deferred)
+
+> **The user decided on 2026-12-01** (criteria decision 4A, in the checkpoint work of the
+> `mcell4_nanobind` root):
+> - **For now:** the time step and the geometry stay the same across a checkpoint and its resume.
+>   Surface classes do too, since the user's decision 5A of 2026-12-08 (§14.3).
+> - **Later:** the user may want to support these changes, so they are recorded here.
+>
+> **Background,** in that root:
+> - **The requirement:** `Checkpoint_and_Resume_in_MCell4.md` says that the user may change the model
+>   before a resume continues.
+> - **The first version:** in `DESIGN_checkpoint_api.md`, `load_checkpoint` refuses a different time
+>   step, changed geometry, and geometry moved during the run. It refuses them even when other changes
+>   are allowed (§2.2, §3.1, §4.2; decision 2 of 2026-10-21 in `PLAN_coupled_checkpoint.md`).
+>
+> Nothing here is designed yet. Citations are relative to `mcell/`.
+
+### 14.1 Resuming with a different time step
+
+- **Who:** Python API models, and data models through them; volume and surface molecules alike.
+- **What a checkpoint holds today** (since step 1 of stage 1, 2026-12-03; doc 04 §3.8):
+  - the iteration number, the time in seconds, and the time step (`src4/checkpoint_state.hpp:171-174`);
+  - each molecule's times, in iterations (`:246-250`).
+- **A different time step is refused** at `initialize()`: "Checkpoint file … does not match the
+  model, its time step is … s and the model's is … s." (`libmcell/api/mcell4_converter.cpp:2064-2067`;
+  test `pymcell4_positive/2716_load_checkpoint_refusals`, case `other_time_step`).
+- **Checkpoints of the older format** (`simulation_state.py`) keep each molecule's times in seconds,
+  divided by the current time step on load (`libmcell/api/mcell4_converter.cpp:1968-1979`).
+  - **Not checked:** what resuming one of them does when the time step in its files was edited.
+- **MCell3's engine** allowed a new time step:
+  - it saves every time in seconds, so that the schedule survives the change (`src/chkpt.c:1209-1226`);
+  - it recomputes release times from seconds (`src/init.c:1019-1080`).
+- **To settle in the design:**
+  - how iteration numbers continue: checkpoint folder names, the periods of counts and visualization
+    output, `schedule_checkpoint`;
+  - how the molecules' schedules are set under the new time step.
+
+### 14.2 Resuming with changed geometry, or with geometry moved during the run
+
+- **Who:** Python API models, and data models through them. Surface molecules sit on walls; volume
+  molecules can end up on the other side of a changed wall.
+- **What a checkpoint holds today:**
+  - **Geometry:** as it is at the save, including vertex moves already applied. They update the API's
+    vertex lists (`libmcell/api/model.cpp:919-925`).
+  - **Surface molecules:** restored onto the saved wall and grid tile, so they need the same walls.
+    Since step 1 the wall is saved as its geometry object and its index in the object
+    (`libmcell/api/mcell4_converter.cpp:2377-2407`). Checkpoints of the older format give the wall
+    index (`:1997-2007`).
+  - **Not saved:** vertex moves added but not yet applied (that root's
+    `COMPARISON_checkpoint_mcell3_vs_mcell4.md`, table 3).
+- **MCell3's engine** placed surface molecules again by position, within a tolerance. It dropped the
+  ones it couldn't place, with a warning (`src/chkpt.c:1370-1380`).
+- **The first version** refuses both cases (`DESIGN_checkpoint_api.md` §2.2). Since step 1 of stage 1
+  (2026-12-03):
+  - `Model.load_checkpoint` refuses a checkpoint saved after vertices were moved during the run
+    (`libmcell/api/model.cpp:1336-1339`; test `pymcell4_positive/2716`, case `vertices_moved`);
+  - `initialize()` refuses another number of geometry objects, an object the model doesn't have, and
+    another number of walls in an object (`libmcell/api/mcell4_converter.cpp:2201-2221`);
+  - since step 5 (2026-12-08, decisions 1A and 3A), the setters refuse changed geometry from
+    `load_checkpoint()` until `initialize()`, and `initialize()` refuses geometry changed in place
+    after `load_checkpoint()` by a checksum (doc 04 §3.8). Geometry changed before
+    `load_checkpoint()`, in edited checkpoint files, is refused since step 6 (2026-12-09):
+    `load_checkpoint()` checks the checksums of the five Python files, `geometry.py` among them
+    (doc 04 §3.8).
+- **To settle in the design:**
+  - where surface molecules go on a changed mesh: by position, as MCell3 did, or by region;
+  - volume molecules left on the wrong side of a moved or added wall;
+  - counts by region;
+  - the mesh checks at initialization (doc 04 §6).
+
+### 14.3 Resuming with changed surface classes
+
+- **Who:** Python API models, and data models through them. Surface classes act on volume and
+  surface molecules alike.
+- **Decided** (the user's decision 5A of 2026-12-08, before step 5 of stage 1): a resumed model
+  refuses new and changed surface classes, from `Model.load_checkpoint()` until `initialize()`:
+  `Model.add_surface_class`, replacing `Model.surface_classes`, the setters of `SurfaceClass` and
+  `SurfaceProperty` (so also a concentration clamp's concentration), and an edit in place, which
+  `initialize()` finds by a checksum taken at `load_checkpoint()`. Later support is recorded here.
+- **Why they are tied to the restored state:**
+  - a surface class is a species, and its rules are numbered before the model's
+    (`libmcell/api/mcell4_converter.cpp:605`, then `:781-784`). So adding a surface class, or a
+    property, renumbers every rule, and the saved positions in variable-rate tables are found by rule
+    number (`:2273-2278`);
+  - a surface molecule's unimolecular reaction time also includes the reactions with its wall's
+    surface class (`src4/rxn_utils.inl:719-722`), so restored surface molecules on a changed wall
+    would keep times drawn without them;
+  - a clamp's concentration goes into the clamp events at initialization
+    (`libmcell/api/mcell4_converter.cpp:872`).
+- **Seen (2026-12-08, `mcell` a5aa159c, before step 5):** a new surface class, also assigned to the
+  box, was refused by the restore, with a message about species: "… does not match the model, it does
+  not have the model's species sc" (`libmcell/api/mcell4_converter.cpp:2051-2052` at a5aa159c). Since
+  step 5, `Model.add_surface_class` refuses it first (doc 04 §3.8).
+- **To settle in the design:**
+  - matching the saved variable-rate positions to rules by object instead of by number;
+  - new reaction times for the restored surface molecules on the walls whose surface class changed;
+  - clamps whose concentration changes.
 
 ---
 
