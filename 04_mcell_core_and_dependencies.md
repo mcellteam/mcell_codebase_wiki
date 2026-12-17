@@ -549,8 +549,8 @@ listed in `features/features.rst`.
        checkpoint in a writable parent is moved but not deleted. On NFS, a file that a process of
        the same machine holds open is renamed to `.nfs<number>` until it is closed, so the folder
        isn't empty; MCell's own `CheckpointStateReader` holds `simulation_state.bin` open from
-       `load_checkpoint()` to the end of `initialize()` (`libmcell/api/model.cpp:537`). Runs:
-       `checkpoint_logs/old_delete_2026-12-07/` in the build root.
+       `load_checkpoint()` to the end of `initialize()` (`libmcell/api/model.cpp:537`). Runs of
+       2026-12-07 reproduced both cases.
 
     So a crash of the process or of the machine leaves under the name the previous checkpoint or
     the new one, complete. `run_utils.get_last_checkpoint_dir` takes only folders whose names start

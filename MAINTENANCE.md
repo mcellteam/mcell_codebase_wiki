@@ -203,12 +203,13 @@ checkpoint code (`mcell` e3a6fd88, `libbng` cd233861).
   it for an HTML tag, and warns or drops it.
 - **No plan references in `///`:** a `///` comment never cites the plan or its decisions. A plain
   `//` comment may.
+- **Citations:** a comment or document of `mcell` or `libbng` cites a source file by its path from
+  the repo's root (`libmcell/generated/gen_constants.h` in `mcell`), and a file of another repo with
+  that repo's name first (`libbng/bng/bng_data.cpp`); never by an absolute path, or by a folder
+  outside the repos. The wiki's citations follow its `CLAUDE.md` (`$ROOT`).
 - **The check:** run Doxygen with `mcell/Doxyfile` on the trees before and after the change, and
   compare the warnings. The change adds none outside `libmcell/generated/` (written by `gen.py`,
   §4).
-  - In this build root, `checkpoint_logs/doxygen/run_doxygen.sh` runs `mcell/Doxyfile` on a copy of
-    the trees, or of two commits, and writes its warnings to a log; `compare_doxygen.py`, beside
-    it, compares two logs. They are in no repo, so on another machine the steps above are the check.
 
 ---
 

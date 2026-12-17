@@ -551,7 +551,7 @@ MCell3's code stays unchanged by rule, so each item here needs that rule lifted 
     so the count data are compared only when those pass (`:299-302`). The `.gdat` references of
     `bngl/0014` (6 runs) and of `pymcell4/2410`, `2420` and `4220` are therefore never compared:
     these runs are among the 376 of §8.1 and fail with "Viz data diff failed." (gate
-    `end1_tests_2026-12-14` in that root's `checkpoint_logs/`). Step 0b updated these references
+    `end1_tests_2026-12-14`). Step 0b updated these references
     (§13.3).
   - **The visualization data are compared as 32-bit floats.** fdiff reads each value with `stof`
     into a `float` (`fdiff/fdiff.cpp:32`, `:89`) and fails on a difference above its tolerance,
@@ -687,9 +687,7 @@ These were decided; they aren't to be "fixed" without a new decision.
 > and §13.22 the same day, in its change 4. §13.23 and §13.24 were found the same day, in its check
 > of the tests.
 >
-> **Scripts and runs:** that root's `checkpoint_logs/schedule_checkpoint_2026-11-25_*` and
-> `checkpoint_logs/schedule_checkpoint_followup_2026-11-30/`, whose `README.md` lists them. Citations
-> are relative to `mcell/`, except those that start with `libbng/`.
+> **Citations** are relative to `mcell/`, except those that name another repo, such as `libbng/…`.
 
 ### 13.1 Python API runs print "nanobind: leaked …" at exit
 
@@ -698,9 +696,8 @@ These were decided; they aren't to be "fixed" without a new decision.
 - **What:** when the process ends, it prints for example "nanobind: leaked 5 instances!", "nanobind:
   leaked 1 keep_alive records!" and "nanobind: leaked 8 types!". Every Python API run of the
   checkpoint work printed it.
-- **In the baseline of 2026-11-24:** 47 test logs have it, in that root's
-  `checkpoint_logs/L0_baseline_full_2026-11-24_work`. All of these tests pass. They are, each in the
-  plain set and, where listed, the `_w_bngl` and `_chkpt` sets:
+- **In the baseline of 2026-11-24:** 47 test logs have it. All of these tests pass. They are, each
+  in the plain set and, where listed, the `_w_bngl` and `_chkpt` sets:
   - `pymcell4_positive`: 1300, 1305, 1800, 1802, 1805, 1810, 1820, 1825, 1830, 1840, 1850 and 1870 (the
     wall-hit and reaction callback tests);
   - `pymcell4`: both `1600_*` tests, 1610, 2310, 2311, 2320, 2321, 3100 and 3150;
@@ -709,7 +706,8 @@ These were decided; they aren't to be "fixed" without a new decision.
 - **Since step 6 of the checkpoint work** (2026-12-09, `mcell4_nanobind`, `mcell` a6644e05): also
   every run of a data model whose `customization.py` defines `custom_save_checkpoint`, which the
   generated `model.py` and the checkpoint's `model.py` register (doc 04 §3.8, "The resume"). All 10
-  runs of that root's Phase A (the Option A model) print it, and none did on 2026-12-03.
+  test runs of a data model coupled to NEURON through its `customization.py` print it, and none
+  did on 2026-12-03.
 - **Probe** (2026-12-09): after
   `initialize()`, a checkpoint function with the model as its context, one that refers to the model,
   and a reaction callback with a dict as its context each give "leaked 19 instances", and a run
@@ -789,9 +787,10 @@ These were decided; they aren't to be "fixed" without a new decision.
 ### 13.4 After a resume, a checkpoint differs from the uninterrupted run's in the last bit of some positions
 
 - **Who:** Python API models, and data models through it; volume and surface molecules.
-- **Run (2026-11-30):** mode A of `checkpoint_logs/schedule_checkpoint_2026-11-25_model.py` saved
-  `it_20` and `it_21`. Resuming from `it_20` (`resume_A20`) saved `it_21` again. Comparing the two
-  `it_21` checkpoints:
+- **Run (2026-11-30):** a model of 1,000 volume molecules A (A -> B) and 300 surface molecules S
+  (S -> T) on a 1 µm cube, with 100 volume molecules C released at iteration 20, scheduled
+  checkpoints at iterations 20 and 21 and ran 40 iterations; it saved `it_20` and `it_21`. Resuming
+  from `it_20` saved `it_21` again. Comparing the two `it_21` checkpoints:
   - **Count files:** all six are identical from 20 µs to 40 µs.
   - **Positions:** those of 236 volume molecules and 52 surface molecules differ in the last bit, by at
     most 2.2·10⁻¹⁶ µm.
@@ -918,8 +917,7 @@ These were decided; they aren't to be "fixed" without a new decision.
 - **What:** the exception ends `run_iterations`. After it, molecules no longer diffuse or react, and
   nothing says so: `run_iterations(20)` returns 20, but the count of B stays at 1 and an A molecule
   doesn't move. At exit, nanobind reports leaked instances (§13.1). Run on 2026-12-07, `mcell`
-  568805c4: 100 A -> B in a closed 1 um box, a callback that raises once; that root's
-  `checkpoint_logs/callback_raise_2026-12-07/` (`model.py`, `output.txt`).
+  568805c4: 100 A -> B in a closed 1 um box, a callback that raises once.
 - **From the code:** `Scheduler::handle_next_event` has taken the event out of the calendar; when its
   `step()` raises, the event is neither put back nor deleted (`src4/scheduler.cpp:375-384`), so the
   diffusion and reaction event is lost. Since step 3 (decision 6A of the third round, 2026-12-07),
@@ -936,8 +934,7 @@ These were decided; they aren't to be "fixed" without a new decision.
   4 of stage 1, when step 4 refused these calls from checkpoint functions). A fix comes later, as its
   own change with its own gate.
 - **What** (runs on 2026-12-07, `mcell` 263cce9f: 100 A -> B in a closed 1 um box, seed 1, the call
-  made from the callback of a reaction in iteration 10; that root's
-  `checkpoint_logs/reaction_callback_calls_2026-12-07/`, `probe_*.py` and their outputs):
+  made from the callback of a reaction in iteration 10):
   - **`run_iterations(1)`** runs one iteration inside the reaction's event and returns 1; the outer
     `run_iterations(40)` goes on and returns 40, with a count file of 41 rows.
   - **After it, `save_checkpoint()` no longer waits for the next iteration.** Called from a reaction
@@ -1282,7 +1279,7 @@ These were decided; they aren't to be "fixed" without a new decision.
 - **Decided:** recorded here (the user, 2026-12-14, after change 4 of the end of stage 1: "record
   exit_code_1 in the TODO").
 - **Seen (2026-12-14):** `nutmeg4_pymcell4/2110_description_check_bngl` has the line and its own
-  check of exit code 0, and passes (gate `end1_c3_2026-12-14` in that root's `checkpoint_logs/`).
+  check of exit code 0, and passes (gate `end1_c3_2026-12-14`).
   In `mcell_tests/tests`, 154 `test_description.toml` files have the line: 135 without their own
   check of exit code 1, whose exit code is therefore not checked, and 21 with a check of exit code
   0; in `mcell_tests_private/tests`, 2, both without. Test `nutmeg4_pymcell4/2795` checks its exit

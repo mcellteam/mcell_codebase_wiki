@@ -42,7 +42,7 @@ and dissolves "risk-1" (the bind_vector copy-on-`__getitem__` nested-mutation is
   costs the engine on every geometry traversal, not just at ingestion.
 
 ### 2.3 Measured ingestion cost (nanobind build, current path)
-From the benchmark (`scratchpad/bench_numpy.py`):
+From a benchmark of June 2026 (its script was not kept):
 
 | N vertices (2N walls) | `VectorVectorFloat(Nx3 np)` | `VectorVectorInt(2Nx3 np)` | full `GeometryObject` |
 |---|---|---|---|
@@ -185,4 +185,4 @@ document it. A bulk copy is still ~100× better than the nested path.
 ---
 
 *Authored as a design proposal alongside the nanobind migration work (June 2026). Numbers from
-`scratchpad/bench_numpy.py`; citations are `file:line` against the `mcell4_nanobind` tree at writing.*
+a benchmark script of that work, not kept; citations are `file:line` against the `mcell4_nanobind` tree at writing.*
