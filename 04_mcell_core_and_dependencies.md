@@ -382,16 +382,18 @@ shuffle, the sort) comes from `get_event_start_time` (`world.cpp:161-176`; calle
 
 ```
 do {
-  check_checkpointing_signal();                       // world.cpp:446
-  double time = scheduler.get_next_event_time();      // world.cpp:460
-  current_iteration = time_to_iteration(time);        // world.cpp:463
+  check_checkpointing_signal();                       // world.cpp:457
+  double time = scheduler.get_next_event_time();      // world.cpp:471
+  current_iteration = time_to_iteration(time);        // world.cpp:474
   if (current_iteration >= first + num_iterations) break;
   ... periodic count-buffer flush / progress report ...
-  EventExecutionInfo info = scheduler.handle_next_event();  // world.cpp:496  <-- runs one event
+  EventExecutionInfo info = scheduler.handle_next_event();  // world.cpp:507  <-- runs one event
   ... report progress ...
-  if (terminate && info.type_index == SIMULATION_END_CHECK) break;  // world.cpp:530-532
+  if ((terminate && info.type_index == SIMULATION_END_CHECK) || info.return_from_run_iterations) break;  // world.cpp:541-546
 } while (true);
 ```
+
+The second exit is a checkpoint save that doesn't continue the run (`world.cpp:191`).
 
 So the loop is purely **event-driven**: it does not itself "do" diffusion. It just keeps
 pulling the next-earliest event off the scheduler and calling `step()`. An "iteration" is
@@ -446,7 +448,7 @@ found during the vertex-index project (doc 08) and predates it.
     output (`viz_output_event.h:45`), releases (`release_event.h:142`), and the end of each
     `run_iterations` call (`run_n_iterations_end_event.h:38-40`).
   - **How a jump ends:** the scheduler asks only when the next barrier is, whatever its kind
-    (`Calendar::get_time_up_to_next_barrier`, `scheduler.cpp:212`). A volume or surface
+    (`Calendar::get_time_up_to_next_barrier`, `scheduler.cpp:228`). A volume or surface
     molecule's jump ends there (`diffuse_react_event.cpp:172`).
     - So only the set of barrier times matters: an output at times that already have a barrier
       changes nothing.
@@ -516,7 +518,9 @@ found during the vertex-index project (doc 08) and predates it.
 Python API models, and data models through them, save and resume checkpoints this way since
 2026-12-03 (step 1 of stage 1 in the build root's `PLAN_coupled_checkpoint.md`). MDL files are
 different: MCell3's engine checkpoints through `src/chkpt.c`, and MCell4's MDL path can't checkpoint
-(`TODO_open_issues.md` §12).
+(`TODO_open_issues.md` §12). The user's description is the page
+`mcell/libmcell/documentation/features/checkpoint_and_resume.rst` (2026-12-16, `mcell` 6c1d8b96),
+listed in `features/features.rst`.
 
 - **A checkpoint** is a folder, `checkpoints/seed_<SEED>/it_<ITERATION>` by default
   (`Model.schedule_checkpoint`, `Model.save_checkpoint`).

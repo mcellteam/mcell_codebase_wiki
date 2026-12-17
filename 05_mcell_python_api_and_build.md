@@ -249,6 +249,9 @@ in `06_*.md` §11.5):
 | `generated/mcell.pyi` | `generate_pyi_file` (`gen.py:2255`) | The **Python type stub**: forward `class X(): pass` decls, `Vec3`/`Vec2`, each enum as a `class(Enum)`, the constants, then per-class `__init__` signatures + method stubs (`generate_pyi_class`, `gen.py:2176`). Imported by IDEs / type-checkers for `import mcell`. |
 | `documentation/generated/*.rst` + `api.rst` | `doc.py:generate_documentation` (`gen.py:2352` → `doc.py:135`) | One RST per category plus an `api.rst` toctree; attributes/methods/enums/constants rendered with their docs and example links. |
 
+Beside `documentation/generated/`, `documentation/` holds hand-written pages, among them
+`features/checkpoint_and_resume.rst` (doc 04 §3.8).
+
 ## 2. How `gen.py` runs & the regeneration command
 
 `gen.py` is a **standalone script**, not wired into CMake or any `mcell_tools`
@@ -624,7 +627,11 @@ Two families of Python tooling are copied into the build tree (not generated):
     `mcell4_nanobind` as `4587bf63`; the generator code is identical on both branches.
   - **Checkpoint resume works with the guard.** A run saves a checkpoint and stops, and the
     next run resumes from it and finishes. Tested on both branches (2026-10-15, and again
-    after the fix below).
+    after the fix below). Since 2026-12-09 the checkpoint's own `model.py` resumes through
+    `customization.py`. It calls `custom_resume_and_run` when that is defined. Otherwise it runs
+    the remaining iterations itself, and when `custom_init_and_run` is defined it warns that that
+    function's run loop, callbacks and coupled simulators aren't resumed
+    (doc 04 §3.8, "The resume").
   - **The checkpoint-resume code is guarded the same way.** It is emitted above the run block
     (`mcell4_generator.cpp:1338`, text from `get_resume_from_checkpoint_code()`,
     `mcell/libmcell/api/python_export_constants.cpp:54`). Until it was guarded, a `spawn`

@@ -41,6 +41,7 @@ Find the area you touched on the left; update the doc(s) on the right.
 | `mcell/libmcell/api/*` (hand-written API subclasses, `bindings.cpp`, `exports.cpp`) | **05 Part A** (generated↔handwritten split, module assembly) | the inheritance/binding pattern |
 | `mcell/libmcell/api/{python_exporter,mcell4_converter,model,checkpoint_signals,checkpoint_info,callbacks}.{h,cpp}` (also the checkpoint save and restore, and the checkpoint function) | **05 Part A** + **04 §3.8** | 04 §3.8 describes the checkpoints across the API and the engine; `src4/checkpoint_state.*`, `src4/checkpoint_files.*` and `src4/xxh64.*` fall under `mcell/src4/` |
 | `mcell/CMakeLists.txt`, `mcell/libmcell/CMakeLists.txt`, `src4/CMakeLists.txt` | **00 §3 (build graph)** + **05 Part B** + the affected dep doc | the build graph is described in 00 and 05 |
+| `mcell/utils/data_model_to_pymcell/` (`mcell4_generator.cpp`, `python_generator.cpp`, `bngl_generator.cpp`) | **05 §8** + **04 §3.8** | 05 §8 describes the data-model converter; 04 §3.8 cites its code |
 | `mcell_tools/` (`run.py`, `scripts/*.py`) | **05 Part B** | build orchestration |
 | `mcell_python/` (`pyproject.toml`, `.python-version`, deps) or the Python version | **05 Part B (static Py / uv)** + **00 §7 (version coupling)** | runtime env + the `Python3 EXACT` coupling |
 | Added/removed a top-level dependency or subdir | **00 §3, §4** + a **new `NN_<dep>.md`** + add it to the **§1 index table** | the integration map is the source of truth for "what's wired in" |
@@ -186,6 +187,28 @@ path to `mcell_codebase_wiki` if the repo sits at a different depth.
 - **Re-map everything**: a major refactor crossing several areas (new engine path, dependency
   swap, build-system overhaul). Re-running the whole pass is cheaper and more reliable than
   reconciling every doc by hand.
+
+## 8. Doxygen comments in new code
+
+From stage 2 of the build root's `PLAN_coupled_checkpoint.md` on (decided 2026-12-17), every code
+change documents its new public and protected members for Doxygen, in the style of stage 1's
+checkpoint code (`mcell` e3a6fd88, `libbng` cd233861).
+
+- **Form:** `///` above a member, or `///<` after it on its line. Plain `//` stays where Doxygen
+  doesn't read: file comments, private members (`EXTRACT_PRIVATE = NO` in `mcell/Doxyfile`) and
+  comments inside functions.
+- **Words:** plain lower-case phrases, with no `@param`, `@return` or `@brief`. A comment over a
+  group of members stays `//`, and each member gets its own `///`. A comment that refers to another
+  member names it. Anything in angle brackets, such as `<seed>`, goes in backticks: Doxygen takes
+  it for an HTML tag, and warns or drops it.
+- **No plan references in `///`:** a `///` comment never cites the plan or its decisions. A plain
+  `//` comment may.
+- **The check:** run Doxygen with `mcell/Doxyfile` on the trees before and after the change, and
+  compare the warnings. The change adds none outside `libmcell/generated/` (written by `gen.py`,
+  §4).
+  - In this build root, `checkpoint_logs/doxygen/run_doxygen.sh` runs `mcell/Doxyfile` on a copy of
+    the trees, or of two commits, and writes its warnings to a log; `compare_doxygen.py`, beside
+    it, compares two logs. They are in no repo, so on another machine the steps above are the check.
 
 ---
 

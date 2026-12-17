@@ -70,6 +70,7 @@ RULES = [
     ("mcell", r"^libmcell/(api|generated)/",      ["05"],       "Python API classes/bindings"),
     ("mcell", r"^libmcell/",                      ["05"],       "Python API layer"),
     ("mcell", r"CMakeLists\.txt$",                ["00", "05"], "build graph"),
+    ("mcell", r"^utils/data_model_to_pymcell/",   ["05", "04"], "data-model converter"),
     # dependency repos (each is its own git repo)
     ("libbng",          r".*", ["01", "00", "04"], "libbng dependency"),
     ("nfsim",           r".*", ["02", "00"],       "NFsim dependency"),
