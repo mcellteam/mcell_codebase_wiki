@@ -307,9 +307,9 @@ about not turning bundled static libs like nauty/libbng into shared objects).
       same IDs after a resume;
     - a variable-rate rule's position in its table and its rate in force:
       `RxnRule::get_next_variable_rate_index` and `restore_variable_rate_state`
-      (`libbng/bng/rxn_rule.h:512-520`, `libbng/bng/rxn_rule.cpp:2262-2276`);
+      (`libbng/bng/rxn_rule.h:515-523`, `libbng/bng/rxn_rule.cpp:2262-2276`);
     - since 2026-12-08, a new table, or none for a fixed rate, for a rule of a resumed model:
-      `RxnRule::replace_variable_rates` (`libbng/bng/rxn_rule.h:522-527`,
+      `RxnRule::replace_variable_rates` (`libbng/bng/rxn_rule.h:525-530`,
       `libbng/bng/rxn_rule.cpp:2246-2259`) sets the table and its position after the resume time
       and returns the rate in force then, which MCell sets with `update_rxn_rate`.
 
