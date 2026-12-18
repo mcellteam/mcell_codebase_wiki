@@ -43,7 +43,7 @@
   (the user's decision 7A of that day's third round). §13.15, §13.17, §13.18 and §13.19 are fixed
   (the end of stage 1, 2026-12-14); §13.19–§13.22 were found that day, and §13.23 and §13.24 the
   same day, in the check of the tests. §13.25 was found on 2026-12-16, while the checkpoint page was
-  planned.
+  planned, and §13.26–§13.28 on 2026-12-18, in stage 2 of the checkpoint work.
 - **Deferred, may be supported later:** §14 (resuming a checkpoint with a different time step or
   changed geometry, the user's decision of 2026-12-01; with changed surface classes, the user's
   decision 5A of 2026-12-08).
@@ -89,7 +89,7 @@
     (`:6202`).
 - **MCell4,** for both converters:
   - **Rules:** each property becomes a rule between the molecule and the class, at rate `DBL_GIGANTIC`
-    (`libmcell/api/mcell4_converter.cpp:545-605`; on MCell4's MDL path
+    (`libmcell/api/mcell4_converter.cpp:547-607`; on MCell4's MDL path
     `src4/mcell3_world_converter.cpp:1296-1347`).
   - **Reaction classes:** all rules of one molecule with one class go into one reaction class, which
     takes the type of the first rule added. The other rules' types are checked only by an `assert`,
@@ -203,11 +203,11 @@ iteration 100, as without REFLECTIVE (`x9a`).
 writes a class with several properties as such a list
 (`utils/data_model_to_pymcell/python_generator.cpp:560-581`).
 
-- **Why:** `convert_clamps` reads only the class's own `type` (`libmcell/api/mcell4_converter.cpp:855-884`).
+- **Why:** `convert_clamps` reads only the class's own `type` (`libmcell/api/mcell4_converter.cpp:857-886`).
 - **A clamp given in `properties`** gets no clamp event, and the wall only absorbs: 907/301/1 V,
   against about 48,000 on both MDL paths (`c0_clamp_only`, `c1_clamp_and_refl_W_props`).
 - **A class with a clamp type and a `properties` list** aborts: exit 134 at
-  `release_assert(sc->properties.empty() && "TODO")` (`:861`; `c1_clamp_type_and_props`).
+  `release_assert(sc->properties.empty() && "TODO")` (`:863`; `c1_clamp_type_and_props`).
 - **What works:** the clamp as the class's own type. It gives what MCell4's MDL path gives
   (`c1_clamp_py_type`).
 
@@ -417,7 +417,7 @@ on MCell4. The decisions are 1A and 2A of 2026-11-18, round 1.
   - A list such as `[0, 1, 100]` stops with a developer message (`Conversion error: Expected ... is
     false.`).
   - MCell3's engine accepts any list.
-- **The Python API** has only `every_n_timesteps` (`libmcell/api/mcell4_converter.cpp:1842`).
+- **The Python API** has only `every_n_timesteps` (`libmcell/api/mcell4_converter.cpp:1844`).
 
 ---
 
@@ -622,8 +622,8 @@ These were decided; they aren't to be "fixed" without a new decision.
 - **Today:** the code that installs the handlers is inside `#ifdef _NDEBUG`
   (`src/mcell_init.c:100-105`). The build defines only `NDEBUG`, so the handlers are never installed,
   and either signal ends the run at once (run).
-- **The Python API** installs its own handlers in `initialize()` (`src4/world.cpp:226-279`,
-  `libmcell/api/model.cpp:554`).
+- **The Python API** installs its own handlers in `initialize()` (`src4/world.cpp:236-289`,
+  `libmcell/api/model.cpp:557`).
 
 ### 12.2 `CHECKPOINT_INFILE` reverses the order of the release sites
 
@@ -685,7 +685,7 @@ These were decided; they aren't to be "fixed" without a new decision.
 > §13.17 the same day, in step 5. §13.18 was found on 2026-12-09, by the probes before step 6's code.
 > §13.19–§13.21 were found on 2026-12-14, at the end of stage 1, by the probes before its changes,
 > and §13.22 the same day, in its change 4. §13.23 and §13.24 were found the same day, in its check
-> of the tests.
+> of the tests. §13.26–§13.28 were found on 2026-12-18, in stage 2.
 >
 > **Citations** are relative to `mcell/`, except those that name another repo, such as `libbng/…`.
 
@@ -824,7 +824,7 @@ These were decided; they aren't to be "fixed" without a new decision.
 - **Who:** Python API models with a reaction callback that returns True to cancel the reaction. It was
   run with a unimolecular reaction of volume molecules (A → B).
 - **Documented:** "If True is returned, the reaction is cancelled, reactants are kept and products are
-  removed" (`libmcell/definition/model.yaml:364-365`).
+  removed" (`libmcell/definition/model.yaml:369-370`).
 - **Run (2026-12-01, `q_rxn19/cancel.py`):** a callback cancelled every A → B reaction.
   - B stayed at 0, so the products were removed.
   - A fell from 1,000 to 698 at 19 µs and 465 at 40 µs, exactly as without cancelling, so the reactant
@@ -900,7 +900,7 @@ These were decided; they aren't to be "fixed" without a new decision.
 ### 13.10 The sort by subpartition reads the species of defunct molecules, and one of its asserts is inverted
 
 - **Who:** MCell4 runs with `Config.sort_molecules` set (off by default; `libmcell/api/mcell4_converter.cpp:288`,
-  `src4/world.cpp:355`). Volume and surface molecules.
+  `src4/world.cpp:367`). Volume and surface molecules.
 - **From the code (not run):**
   - `SortMolsBySubpartEvent::step` takes the species of every molecule of the partition, defunct ones too
     (`src4/sort_mols_by_subpart_event.cpp:76-77`). Species cleanup may have removed a defunct molecule's
@@ -911,19 +911,38 @@ These were decided; they aren't to be "fixed" without a new decision.
 
 ### 13.11 After a reaction callback raises, a script that catches the error and continues gets no diffusion or reactions
 
-- **Who:** Python API models whose reaction callback raises, run by a script that catches the
-  exception and calls `Model.run_iterations` again. Tested with volume molecules; surface molecules and
-  wall-hit callbacks weren't tried.
+- **Who:** Python API models in which a function called during `Model.run_iterations` raises, for
+  example a reaction callback, run by a script that catches the error and calls
+  `Model.run_iterations` again or `Model.end_simulation`; fresh runs and resumes. Seen with volume
+  molecules; from the code, surface molecules too, since the same event diffuses both
+  (`src4/diffuse_react_event.cpp:270`, `:278`). Wall-hit callbacks weren't tried.
+- **Decided:** recorded here, to be fixed later in a change of its own (the user's decision 4A of
+  2026-12-18, in L3b's text round of the checkpoint work's stage 2).
 - **What:** the exception ends `run_iterations`. After it, molecules no longer diffuse or react, and
   nothing says so: `run_iterations(20)` returns 20, but the count of B stays at 1 and an A molecule
-  doesn't move. At exit, nanobind reports leaked instances (§13.1). Run on 2026-12-07, `mcell`
-  568805c4: 100 A -> B in a closed 1 um box, a callback that raises once.
-- **From the code:** `Scheduler::handle_next_event` has taken the event out of the calendar; when its
-  `step()` raises, the event is neither put back nor deleted (`src4/scheduler.cpp:375-384`), so the
-  diffusion and reaction event is lost. Since step 3 (decision 6A of the third round, 2026-12-07),
-  the same code clears the event being executed and deletes a checkpoint save that raised, whose
-  requests the save has ended; any other event is lost, as before.
-- **Since when:** not traced; the lost event is older than the checkpoint work.
+  doesn't move. Counts and visualization output go on, with the molecules as they were. At exit,
+  nanobind reports leaked instances (§13.1). Run on 2026-12-07, `mcell` 568805c4: 100 A -> B in a
+  closed 1 um box, a callback that raises once.
+- **From the code:** `Scheduler::handle_next_event` takes the event out of the calendar
+  (`src4/scheduler.cpp:398`) and runs it (`:417-418`). When its `step()` raises, the event is neither
+  put back into the calendar, as it is after a step that ends normally (`:437-443`), nor deleted
+  (`:420-429`), so the diffusion and reaction event is lost. Since step 3 (decision 6A of the third
+  round, 2026-12-07), the same code clears the event being executed and deletes a checkpoint save
+  that raised, whose requests the save has ended; any other event is lost, as before. The error also
+  stops the event in the middle of its step: in the iteration of the error, some molecules have
+  moved and others haven't.
+- **Seen again (2026-12-18):** volume molecules only, `a -> b` with 200 `a` in a 1 µm box, calls of
+  10 iterations and a last one of 5. A reaction callback raises in iteration 15; the model catches
+  the error, calls `Model.run_iterations` twice more and then `Model.end_simulation()`. The count of
+  `a` stays 176 from 15 µs to the end, 30 µs; the same model without the error goes on to 152.
+- **With `Config.checkpoint_at_run_iterations_end`:** a checkpoint request taken up between calls
+  after such an error can go to an iteration where no call ends (§13.26).
+- **A fix** needs a decision of its own. Putting the event back doesn't continue the run as if no
+  error had happened, because the iteration of the error is half done; one way is to refuse further
+  calls of `Model.run_iterations` after such an error, with a message.
+- **Since when:** `event->step()` has run without handling an error since MCell4's event loop
+  (`b2309c53`, 2019-02-14); the `catch` that stage 1 added (`568805c4`, 2026-12-07) deletes only a
+  checkpoint save's event.
 
 ### 13.12 A reaction callback can call `Model.run_iterations` and `Model.end_simulation`
 
@@ -948,14 +967,14 @@ These were decided; they aren't to be "fixed" without a new decision.
   - **Refused already:** `initialize()` ("Model.initialize() can be called only once") and
     `load_checkpoint()` ("Model.load_checkpoint() cannot be called after model is initialized.").
 - **From the code:**
-  - `Model::run_iterations` (`libmcell/api/model.cpp:656-679`) doesn't check whether iterations are
+  - `Model::run_iterations` (`libmcell/api/model.cpp:699-725`) doesn't check whether iterations are
     running. Its flag `iterations_running`, which makes `save_checkpoint` wait for the next iteration
-    (`:1176-1185`), is set and cleared by an RAII object, so the nested call clears it when it returns,
+    (`:1222-1231`), is set and cleared by an RAII object, so the nested call clears it when it returns,
     while the outer call still runs.
-  - `World::end_simulation` (`src4/world.cpp:644-702`) runs `run_n_iterations(1, true)`, closes the
+  - `World::end_simulation` (`src4/world.cpp:671-729`) runs `run_n_iterations(1, true)`, closes the
     count files (`flush_and_close_buffers`), writes the run report's end and sets `simulation_ended`.
     Nothing tells the outer `run_n_iterations`, which goes on. `Model::end_simulation` also removes
-    MCell's handlers of the checkpoint signals (`libmcell/api/model.cpp:691`); signals during the
+    MCell's handlers of the checkpoint signals (`libmcell/api/model.cpp:737`); signals during the
     remaining iterations weren't tried.
 - **Since when:** not traced; both calls are older than the checkpoint work.
 
@@ -970,7 +989,7 @@ These were decided; they aren't to be "fixed" without a new decision.
   value (`libmcell/api/callbacks.h:260-261`). Its caller makes the copy, the callback and its
   `context`, an `nb::object` (`libmcell/api/callbacks.cpp:114`, `:119`), before the function takes
   the GIL (`:129`), and the copy is destroyed after the GIL is released. `run_iterations` runs the
-  simulation with the GIL released (`libmcell/api/model.cpp:673`), so other Python threads run
+  simulation with the GIL released (`libmcell/api/model.cpp:719`), so other Python threads run
   meanwhile.
   - nanobind's function wrapper takes the GIL for its copy and its destructor
     (`libs/nanobind/include/nanobind/stl/function.h:29-48`), so the callback itself is safe.
@@ -1003,8 +1022,8 @@ These were decided; they aren't to be "fixed" without a new decision.
 - **From the code:**
   - the constructor of a simple species makes its `ElementaryMoleculeType` from the species' values
     (`libmcell/api/species.h:122-134`). Only `set_name` makes it again (`:45-50`);
-  - `MCell4Converter::convert_species` first takes D from the species (`libmcell/api/mcell4_converter.cpp:457`,
-    `:461`), but `finalize_species` (`:526`) computes D again from the molecule type
+  - `MCell4Converter::convert_species` first takes D from the species (`libmcell/api/mcell4_converter.cpp:459`,
+    `:463`), but `finalize_species` (`:528`) computes D again from the molecule type
     (`libbng/bng/species.cpp:258-262`), which still holds the constructor's value.
 - **Since when:** the molecule type is made in the constructor since `47e493b8` (2020-04-22, "Added
   support for simple species").
@@ -1019,9 +1038,9 @@ These were decided; they aren't to be "fixed" without a new decision.
   time without iteration 0 = -9.40577e+07 (user) and -9.40587e+07 (system)". The value differed from
   run to run.
 - **From the code** (`mcell` a6644e05, before the fix): `it1_start_time` is set only when iteration
-  1 follows iteration 0 (`src4/world.cpp:471-475`), and nothing else initializes it.
-  `World::end_simulation` prints the difference anyway (`:673-675`). The flag `it1_start_time_set`,
-  set at `:472`, is never read.
+  1 follows iteration 0 (`src4/world.cpp:498-502`), and nothing else initializes it.
+  `World::end_simulation` prints the difference anyway (`:700-702`). The flag `it1_start_time_set`,
+  set at `:499`, is never read.
 - **Since when:** `0734be05` (2020-12-07, "Added reporting of simulation time without iteration 0").
 - **Status (2026-12-14): fixed at the end of stage 1** (the user's decision 1B of 2026-12-14, in that
   root's `PLAN_coupled_checkpoint.md`):
@@ -1029,11 +1048,11 @@ These were decided; they aren't to be "fixed" without a new decision.
     depends on uninitialised value(s)" in `World::end_simulation`, from the heap allocation of
     `new World` in `Model::initialize`.
   - `end_simulation()` prints the line only when `it1_start_time_set` is set
-    (`src4/world.cpp:684-688`), as MCell3's engine does (`src/mcell_run.c:810-818`).
-  - It also prints MCell3's "Initialization CPU time" (`src4/world.cpp:676-678`): the process's CPU
-    time from its start to `World::start_simulation_cpu_time` (`:404-407`), where "Simulation CPU
-    time" starts. `init_simulation` calls it (`:379`), which ends the initialization of MCell4's MDL
-    path, and `Model.initialize()` calls it again at its end (`libmcell/api/model.cpp:574`). So a
+    (`src4/world.cpp:711-715`), as MCell3's engine does (`src/mcell_run.c:810-818`).
+  - It also prints MCell3's "Initialization CPU time" (`src4/world.cpp:703-705`): the process's CPU
+    time from its start to `World::start_simulation_cpu_time` (`:416-419`), where "Simulation CPU
+    time" starts. `init_simulation` calls it (`:391`), which ends the initialization of MCell4's MDL
+    path, and `Model.initialize()` calls it again at its end (`libmcell/api/model.cpp:577`). So a
     resume's `load_checkpoint()` and restore of the molecules count as initialization, as in MCell3
     (`src/mcell_init.c:400`); before, the restore counted as simulation.
   - **Test:** `nutmeg4_pymcell4/2794`: a run that saves at iteration 1 and stops at 5, and both
@@ -1051,12 +1070,12 @@ These were decided; they aren't to be "fixed" without a new decision.
   volume molecules c ⇄ d, exported with `Model.export_data_model()` after `initialize()`: the data
   model names the reaction c → d `d_c`, and d → c has the name ''.
 - **From the code** (`libmcell/api/mcell4_converter.cpp`, `MCell4Converter::convert_rxns`):
-  - the forward reaction gets `ReactionRule.name` (`:745-751`). The reverse reaction's block then
+  - the forward reaction gets `ReactionRule.name` (`:747-753`). The reverse reaction's block then
     sets `rxn.name = r->rev_name`, the forward reaction's name again, or `rxn.set_automatic_name`
-    when `rev_name` is unset (`:772-777`); `rxn_rev.name` is never set;
+    when `rev_name` is unset (`:774-779`); `rxn_rev.name` is never set;
   - in the same block, a reversible intermembrane surface reaction calls
-    `rxn.set_is_intermembrane_surf_rxn()` and sets `rxn`'s reactant orientations to none (`:761-765`),
-    as `:732-738` already did for the forward reaction; `rxn_rev` gets neither;
+    `rxn.set_is_intermembrane_surf_rxn()` and sets `rxn`'s reactant orientations to none (`:763-767`),
+    as `:734-740` already did for the forward reaction; `rxn_rev` gets neither;
   - the names are read by the data model export (`src4/bng_data_to_datamodel_converter.cpp:238`)
     and by that of a count of a reaction, which requires one
     (`src4/mol_or_rxn_count_event.cpp:208-209`).
@@ -1153,7 +1172,7 @@ These were decided; they aren't to be "fixed" without a new decision.
     list's molecule type of that name when that one has values
     (`Subsystem::link_species_to_listed_elementary_molecule_types`,
     `libmcell/api/subsystem.cpp:171-194`), after the load's checks and before the marks of what the
-    resumed model keeps (`libmcell/api/model.cpp:1353-1354`). It is the half of `initialize()`'s
+    resumed model keeps (`libmcell/api/model.cpp:1399-1400`). It is the half of `initialize()`'s
     rule by name that keeps the list's type whole (`subsystem.cpp:138-145`); the list doesn't
     change.
   - A checkpoint writes its species by name (§13.17), and the parse of a name gives molecule types
@@ -1331,11 +1350,11 @@ These were decided; they aren't to be "fixed" without a new decision.
   (`libmcell/api/mcell4_converter.cpp:416`).
 - **Decided:** recorded here (the user's decision 3A of 2026-12-14, in the second round of the check
   of the tests at the end of stage 1).
-- **From the code:** `World::init_simulation` starts the check (`src4/world.cpp:394`). A
+- **From the code:** `World::init_simulation` starts the check (`src4/world.cpp:406`). A
   `CppTime::Timer` thread runs it at once and then every 30 s (`src4/memory_limit_checker.cpp:28`,
   `:60-61`, `:98`). Over the limit, unless a count event is running (`:82-85`), it calls
   `World::fatal_error` (`:87-90`) in that thread. `fatal_error` prints the message, flushes and
-  closes the count buffers, and calls `exit(1)` (`src4/world.cpp:637-641`), while the main thread
+  closes the count buffers, and calls `exit(1)` (`src4/world.cpp:664-668`), while the main thread
   goes on with its iteration or with the Python script. A running count event puts the exit off to
   the next check, 30 s later, and sets the flag `over_limit` (`:92-94`), whose reader
   `is_over_memory_limit()` (`src4/memory_limit_checker.h:40-42`) has no caller.
@@ -1346,7 +1365,7 @@ These were decided; they aren't to be "fixed" without a new decision.
   passes (gate `end1_tests_2026-12-14`).
 - **A fix:** the timer thread only sets the flag, and the main loop checks it at the start of each
   step and ends the run there, as it does for a checkpoint signal (`check_checkpointing_signal`,
-  `src4/world.cpp:457`).
+  `src4/world.cpp:484`).
 - **Since when:** `997a8e79` (2020-12-08, "Added periodic memory limit checking").
 
 ### 13.25 Every model without a bimolecular volume reaction is warned that `use_expanded_list` is off, which MCell4 did itself
@@ -1366,7 +1385,7 @@ These were decided; they aren't to be "fixed" without a new decision.
   after the reactions, off again when there is no bimolecular volume reaction, as an optimization
   (`:86-95`). For MDL files, MCell3's initialization does the same (`src/init.c:584-607`), and
   MCell4's MDL path copies its value (`src4/mcell3_world_converter.cpp:333`). `World::init_simulation`
-  prints the warning whenever the option is off (`src4/world.cpp:384-391`), so it can't tell this
+  prints the warning whenever the option is off (`src4/world.cpp:396-403`), so it can't tell this
   optimization from an MDL file that sets `ACCURATE_3D_REACTIONS = FALSE` (`src/mdlparse.y:1074`),
   the case the warning was written for.
 - **What the option does:** when on, each wall is also listed in the subpartitions within the
@@ -1381,6 +1400,105 @@ These were decided; they aren't to be "fixed" without a new decision.
 - **Since when:** the warning since `86fef945` (2020-10-01; added in `83f4c129`, 2020-07-15, and
   removed in `b8310652`, 2020-09-30); the conversion's optimization at least since `d42253e8`
   (2020-07-03).
+
+### 13.26 With `Config.checkpoint_at_run_iterations_end`, a request taken up between calls after an error in a callback goes to an iteration where no call ends
+
+- **Who:** Python API models that set `Config.checkpoint_at_run_iterations_end` (stage 2), go on
+  after an error in a callback (§13.11), and between calls ask for a checkpoint whose iteration MCell
+  chooses, such as `Model.schedule_checkpoint(0)`. Seen with volume molecules.
+- **Decided:** left as it is and recorded here, with §13.11, whose fix it belongs with (the user's
+  decision 3A of 2026-12-18, in L3b's text round of the checkpoint work's stage 2).
+- **What:** such an error leaves the call in the middle of an iteration. A request whose iteration
+  MCell chooses, made between calls, is saved at the end of the next call, when that call takes it
+  up. Anything that reads the scheduler between calls takes it up first, and then it goes to the
+  first iteration that hasn't started, which is no call's end: `Model.export_viz_data_model()` in the
+  run below; from the code, also a checkpoint save (`libmcell/api/python_exporter.cpp:394-396`) and
+  the data model and BNGL exports (`src4/bng_data_to_datamodel_converter.cpp:166`,
+  `src4/bngl_exporter.cpp:328`).
+- **From the code:** the rule is the last case of `Scheduler::get_first_open_run_iterations_time`
+  (`src4/scheduler.cpp:333-336`).
+- **Seen (2026-12-18):** the run of §13.11's "Seen again" (the error in iteration 15, in a call of
+  10 iterations), with `Model.schedule_checkpoint(0)` right after the error: saved at 25, the end of
+  the next call; with `Model.export_viz_data_model()` between the request and that call: saved at
+  16.
+- **Since when:** the switch came with stage 2 of the checkpoint work (2026-12-18).
+
+### 13.27 Names change width when a resume extends a run past a power of ten
+
+- **Who:** Python API models that resume a checkpoint with a `config.total_iterations` of more
+  digits than the run that saved it, and data models through `custom_resume_and_run` in
+  `customization.py`; volume and surface molecules alike, since only names change. A total of fewer
+  digits changes the width too.
+- **Decided:** recorded here (the user's decision 4A of 2026-12-18, in the checkpoint work's
+  stage 2). With decisions 2A and 3A of the same day, `Model.run_iterations` refuses a call that
+  would end after `config.total_iterations`, which can't change after `Model.initialize()`, so a
+  model that runs longer after a resume sets a larger total before `initialize()`.
+- **What:** the iteration in the names of visualization files, checkpoint folders and geometry and
+  data-model exports is padded with zeros to as many digits as the total has. A resumed run pads to
+  its own total, in the folders of the run that saved the checkpoint. Test
+  `pymcell4_positive/2742_run_iterations_refused_past_total_iterations` stops a run of 30 at 20 and
+  resumes it with 120: the frames are `Scene.ascii.00.dat` to `Scene.ascii.15.dat`, then
+  `Scene.ascii.020.dat` to `Scene.ascii.120.dat`, and the checkpoint folders `it_20` and `it_095`.
+  Sorted as text, as `ls` sorts them, the frames are out of order: `Scene.ascii.00.dat`,
+  `Scene.ascii.020.dat`, …, `Scene.ascii.05.dat`.
+- **From the code:** `VizOutputEvent::iterations_to_string` pads the iteration to the digits of the
+  total it is given (`src4/viz_output_event.cpp:70-81`); `std::setw` pads but never cuts. Frames take
+  the total that `initialize()` copies into `World` (`libmcell/api/mcell4_converter.cpp:252`,
+  `src4/viz_output_event.cpp:136`), and so do data-model exports (`src4/world.cpp:869`). Checkpoint
+  folders take `config.total_iterations` (`libmcell/api/checkpoint_signals.cpp:150-154`,
+  `libmcell/api/model.cpp:1240-1243`), and so do geometry exports (`libmcell/api/model.cpp:756-759`).
+  Decision 3A makes the two totals the same value. Before it, a model could set
+  `config.total_iterations` after `initialize()`: checkpoint folders then followed the new value and
+  frames the old one.
+- **MCell's own readers parse the number,** so both widths work for them: a resume's search for the
+  frames from its checkpoint's iteration on (`src4/viz_output_event.cpp:110-117`) and
+  `run_utils.get_last_checkpoint_dir` (`libmcell/api/run_utils.cpp:46-62`).
+- **Seen (2026-12-18):** volume molecules only, in a 1 µm box, frames every 5 iterations. With 20
+  molecules that only diffuse, a run of 80 stopped at 80 and resumed with 120 wrote
+  `Scene.ascii.75.dat`, then `Scene.ascii.080.dat`, and the checkpoint folders `it_80`, `it_095` and
+  `it_100`. With test 2742's model, a run of 1000 stopped at 20 and resumed with 30 wrote
+  `Scene.ascii.0015.dat`, then `Scene.ascii.20.dat`, and the checkpoint folders `it_0020` and
+  `it_25`.
+- **A fix** needs a decision of its own. A resume could keep the width of the run that saved the
+  checkpoint, stored in it; its names would still grow by a digit past the next power of ten.
+- **Since when:** frames have been padded to the total's digits since MCell4's visualization output
+  (`dbe4f222`, 2019-02-20); checkpoint folders since `50c35428` (2021-01-05).
+
+### 13.28 `Model.end_simulation()` without a call of `run_iterations` before it runs the whole iteration
+
+- **Who:** Python API models, and data models through `customization.py`, that call
+  `Model.end_simulation()` after `Model.initialize()` with no call of `Model.run_iterations` in
+  between: a model that only initializes and ends, a resume whose `custom_resume_and_run` calls only
+  `end_simulation()`, or a run whose calls were all refused. Volume and surface molecules alike. Not
+  MCell4's MDL path (`mcell -mcell4`), which runs its iterations before it ends
+  (`src4/world.cpp:743-746`).
+- **Decided:** recorded here (the user's decision 3A of 2026-12-18, after the check of the tests in
+  the checkpoint work's stage 2).
+- **What:** `end_simulation()` should run the current iteration only up to its visualization
+  output, so that the counts and frames of the last iteration are written (`src4/world.cpp:680-685`).
+  Without a call before it, it runs the whole iteration, with its diffusion and reactions and the
+  callbacks they call, and reports one iteration more: "Iteration 1, simulation finished
+  successfully" in a fresh run, "Iteration 21" in a resume from `it_20`. The counts and frames it
+  writes are those of the current iteration, as they should be.
+- **From the code:** `end_simulation()` calls `run_n_iterations(1, true)`, which stops after the
+  visualization output when it meets an end check (`EVENT_TYPE_INDEX_SIMULATION_END_CHECK`, right
+  after the visualization output in an iteration, `src4/base_event.h:39`, `:44`;
+  `src4/world.cpp:566-583`). Each call of `run_n_iterations` schedules its end check at the iteration
+  where it ends (`:486-495`) and returns before that iteration starts (`:513-516`), so the next call,
+  usually `end_simulation()`'s, meets that check in its first iteration, which the assertion at
+  `:574-576` expects. `end_simulation()`'s own end check is one iteration later. Without an earlier
+  call nothing stops the current iteration, and the loop ends when the next iteration starts.
+- **Seen (2026-12-18):** volume molecules only, 200 `A -> B` in a 1 µm box (test 2742's model).
+  `initialize()`, then `end_simulation()`: "Iteration 1", and a reaction callback was called twice,
+  at 0.71 µs and 0.84 µs. With `run_iterations(0)` between them: "Iteration 0" and no reaction. Both
+  wrote `Scene.ascii.00.dat` and the count line of 0. A resume from `it_20` that calls only
+  `end_simulation()` reported "Iteration 21".
+- **A fix** needs a decision of its own: for example, `end_simulation()` could schedule its end check
+  at the current iteration when no call left one there. A call of `run_iterations(0)` before
+  `end_simulation()` avoids the issue today.
+- **Since when:** the end check was added in `4ac63244` (2020-09-05), for the stop after the last
+  visualization output that `1d3db02a` (2020-02-29) introduced; `end_simulation()` has had its present
+  form since `9a113edd` (2021-01-07). Older builds weren't run.
 
 ---
 
@@ -1408,10 +1526,10 @@ These were decided; they aren't to be "fixed" without a new decision.
   - the iteration number, the time in seconds, and the time step (`src4/checkpoint_state.hpp:171-174`);
   - each molecule's times, in iterations (`:246-250`).
 - **A different time step is refused** at `initialize()`: "Checkpoint file … does not match the
-  model, its time step is … s and the model's is … s." (`libmcell/api/mcell4_converter.cpp:2064-2067`;
+  model, its time step is … s and the model's is … s." (`libmcell/api/mcell4_converter.cpp:2066-2069`;
   test `pymcell4_positive/2716_load_checkpoint_refusals`, case `other_time_step`).
 - **Checkpoints of the older format** (`simulation_state.py`) keep each molecule's times in seconds,
-  divided by the current time step on load (`libmcell/api/mcell4_converter.cpp:1968-1979`).
+  divided by the current time step on load (`libmcell/api/mcell4_converter.cpp:1970-1981`).
   - **Not checked:** what resuming one of them does when the time step in its files was edited.
 - **MCell3's engine** allowed a new time step:
   - it saves every time in seconds, so that the schedule survives the change (`src/chkpt.c:1209-1226`);
@@ -1427,11 +1545,11 @@ These were decided; they aren't to be "fixed" without a new decision.
   molecules can end up on the other side of a changed wall.
 - **What a checkpoint holds today:**
   - **Geometry:** as it is at the save, including vertex moves already applied. They update the API's
-    vertex lists (`libmcell/api/model.cpp:919-925`).
+    vertex lists (`libmcell/api/model.cpp:965-971`).
   - **Surface molecules:** restored onto the saved wall and grid tile, so they need the same walls.
     Since step 1 the wall is saved as its geometry object and its index in the object
-    (`libmcell/api/mcell4_converter.cpp:2377-2407`). Checkpoints of the older format give the wall
-    index (`:1997-2007`).
+    (`libmcell/api/mcell4_converter.cpp:2379-2409`). Checkpoints of the older format give the wall
+    index (`:1999-2009`).
   - **Not saved:** vertex moves added but not yet applied (that root's
     `COMPARISON_checkpoint_mcell3_vs_mcell4.md`, table 3).
 - **MCell3's engine** placed surface molecules again by position, within a tolerance. It dropped the
@@ -1439,9 +1557,9 @@ These were decided; they aren't to be "fixed" without a new decision.
 - **The first version** refuses both cases (`DESIGN_checkpoint_api.md` §2.2). Since step 1 of stage 1
   (2026-12-03):
   - `Model.load_checkpoint` refuses a checkpoint saved after vertices were moved during the run
-    (`libmcell/api/model.cpp:1336-1339`; test `pymcell4_positive/2716`, case `vertices_moved`);
+    (`libmcell/api/model.cpp:1382-1385`; test `pymcell4_positive/2716`, case `vertices_moved`);
   - `initialize()` refuses another number of geometry objects, an object the model doesn't have, and
-    another number of walls in an object (`libmcell/api/mcell4_converter.cpp:2201-2221`);
+    another number of walls in an object (`libmcell/api/mcell4_converter.cpp:2203-2223`);
   - since step 5 (2026-12-08, decisions 1A and 3A), the setters refuse changed geometry from
     `load_checkpoint()` until `initialize()`, and `initialize()` refuses geometry changed in place
     after `load_checkpoint()` by a checksum (doc 04 §3.8). Geometry changed before
@@ -1465,17 +1583,17 @@ These were decided; they aren't to be "fixed" without a new decision.
   `initialize()` finds by a checksum taken at `load_checkpoint()`. Later support is recorded here.
 - **Why they are tied to the restored state:**
   - a surface class is a species, and its rules are numbered before the model's
-    (`libmcell/api/mcell4_converter.cpp:605`, then `:781-784`). So adding a surface class, or a
+    (`libmcell/api/mcell4_converter.cpp:607`, then `:783-786`). So adding a surface class, or a
     property, renumbers every rule, and the saved positions in variable-rate tables are found by rule
-    number (`:2273-2278`);
+    number (`:2275-2280`);
   - a surface molecule's unimolecular reaction time also includes the reactions with its wall's
     surface class (`src4/rxn_utils.inl:719-722`), so restored surface molecules on a changed wall
     would keep times drawn without them;
   - a clamp's concentration goes into the clamp events at initialization
-    (`libmcell/api/mcell4_converter.cpp:872`).
+    (`libmcell/api/mcell4_converter.cpp:874`).
 - **Seen (2026-12-08, `mcell` a5aa159c, before step 5):** a new surface class, also assigned to the
   box, was refused by the restore, with a message about species: "… does not match the model, it does
-  not have the model's species sc" (`libmcell/api/mcell4_converter.cpp:2051-2052` at a5aa159c). Since
+  not have the model's species sc" (`libmcell/api/mcell4_converter.cpp:2053-2054` at a5aa159c). Since
   step 5, `Model.add_surface_class` refuses it first (doc 04 §3.8).
 - **To settle in the design:**
   - matching the saved variable-rate positions to rules by object instead of by number;

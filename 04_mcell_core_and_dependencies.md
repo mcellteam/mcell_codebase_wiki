@@ -214,35 +214,41 @@ src/
 
 | Member | Type | Purpose |
 |---|---|---|
-| `config` | `SimulationConfig` | all configuration constants (`world.h:275`) |
-| `bng_engine` | `BNG::BNGEngine` | **owns all species + reactions** (delegated to libbng, `world.h:277`) |
-| `stats` | `SimulationStats` | iteration counter + counters (`world.h:279`) |
-| `scheduler` | `Scheduler` | time-ordered event calendar (`world.h:284`) |
-| `partitions` | `PartitionVector` | spatial partitions (`world.h:293`) |
-| `count_buffers` | `CountBufferVector` | buffered observable output (`world.h:295`) |
-| `rng` | `rng_state` | single RNG state for the whole simulation (`world.h:290`) |
-| `callbacks` | `API::Callbacks&` | Python callback hooks (`world.h:282`) |
+| `config` | `SimulationConfig` | all configuration constants (`world.h:278`) |
+| `bng_engine` | `BNG::BNGEngine` | **owns all species + reactions** (delegated to libbng, `world.h:280`) |
+| `stats` | `SimulationStats` | iteration counter + counters (`world.h:282`) |
+| `scheduler` | `Scheduler` | time-ordered event calendar (`world.h:287`) |
+| `partitions` | `PartitionVector` | spatial partitions (`world.h:296`) |
+| `count_buffers` | `CountBufferVector` | buffered observable output (`world.h:298`) |
+| `rng` | `rng_state` | single RNG state for the whole simulation (`world.h:293`) |
+| `callbacks` | `API::Callbacks&` | Python callback hooks (`world.h:285`) |
 
 Two run entry points:
 
-- **MDL mode:** `init_and_run_simulation()` (`world.cpp:705`) → `init_simulation()`, then
+- **MDL mode:** `init_and_run_simulation()` (`world.cpp:732`) → `init_simulation()`, then
   `report_run_start()`, which adds "Simulation started" or "Simulation resumed from a checkpoint"
-  to the run report (`world.cpp:410-422`), then `run_n_iterations(total_iterations, true)`
-  (`world.cpp:709-716`). Called by the executable via `mcell4_run_simulation`.
-- **Python mode:** `Model.initialize()` calls `init_simulation(start_time)` (`world.cpp:282`) once,
+  to the run report (`world.cpp:422-434`), then `run_n_iterations(total_iterations, true)`
+  (`world.cpp:736-743`). Called by the executable via `mcell4_run_simulation`.
+- **Python mode:** `Model.initialize()` calls `init_simulation(start_time)` (`world.cpp:292`) once,
   and `report_run_start()` when nothing can refuse the model any more (§3.8). Then
-  `run_n_iterations(num_iterations, ...)` (`world.cpp:430`) may be called repeatedly,
-  finally `end_simulation()` (`world.cpp` ~`:644`).
+  `run_n_iterations(num_iterations, ...)` (`world.cpp:442`) may be called repeatedly,
+  finally `end_simulation()` (`world.cpp` ~`:671`). `Model.run_iterations` refuses a call that
+  would end after the total that `initialize()` copied into World, and a number of iterations that
+  is negative or not a number, before it changes anything (`get_iterations_to_run`,
+  `libmcell/api/model.cpp:677-696`, called at `:703`; decision 2A of 2026-12-18, in stage 2 of the
+  checkpoint work; test `pymcell4_positive/2742_run_iterations_refused_past_total_iterations`).
+  `config.total_iterations` can't change after `initialize()` (3A), so a run names its files with
+  one width; a resume with a total of another number of digits doesn't (TODO §13.27).
 - **CPU time:** `end_simulation()` prints the CPU time of the whole process, user and system,
-  from `getrusage(RUSAGE_SELF)` (`world.cpp:671-688`). It counts every thread, so the Python
+  from `getrusage(RUSAGE_SELF)` (`world.cpp:698-715`). It counts every thread, so the Python
   callbacks and a simulator coupled in the same process count too. Three lines, as MCell3's engine
   prints them (`mcell_run.c:798-818`):
   - "Initialization CPU time", from the start of the process to `start_simulation_cpu_time()`
-    (`world.cpp:404-407`). `init_simulation()` calls it (`world.cpp:379`), which ends the
+    (`world.cpp:416-419`). `init_simulation()` calls it (`world.cpp:391`), which ends the
     initialization in MDL mode; `Model.initialize()` calls it again at its end
-    (`model.cpp:574`), so a resume's `load_checkpoint()` and restore count as initialization;
+    (`model.cpp:577`), so a resume's `load_checkpoint()` and restore count as initialization;
   - "Simulation CPU time", from there to the end;
-  - "Simulation CPU time without iteration 0", from the start of iteration 1 (`world.cpp:476-480`),
+  - "Simulation CPU time without iteration 0", from the start of iteration 1 (`world.cpp:503-507`),
     only when the run ran iteration 1 from its start, so not on a resume from a checkpoint saved
     after it (TODO §13.15).
 
@@ -263,7 +269,7 @@ Subparts are the spatial-hashing unit used to find reaction partners cheaply:
 
 The partition also owns the molecule array, the geometry objects (`GeometryObject`,
 `Wall`, `Region`), and the surface grids. `World::get_partition_index(pos)`
-(`world.h:126`) finds which partition contains a point; `add_partition()` (`world.h:138`)
+(`world.h:129`) finds which partition contains a point; `add_partition()` (`world.h:141`)
 appends a new lattice partition.
 
 ### 3.3 The Scheduler and the event system
@@ -274,33 +280,34 @@ The scheduler (`scheduler.h`) is a **time-ordered calendar**:
   `Bucket` (`scheduler.h:32`) covers `BUCKET_TIME_INTERVAL == 1` internal time unit and
   holds a `std::list<BaseEvent*>` (`scheduler.h:43`). Bucketing keeps inserts/pops
   cheap while preserving floating-point time precision.
-- `Scheduler::handle_next_event()` (`scheduler.cpp:348`) pops the next event, optionally
+- `Scheduler::handle_next_event()` (`scheduler.cpp:393`) pops the next event, optionally
   computes its barrier-limited time step, calls `event->step()`, then either reschedules
   it (`update_event_time_for_next_scheduled_time()`) or deletes it. When `step()` raises, the
   error goes to the caller of `run_iterations`; the event no longer counts as the one being
-  executed, and a checkpoint save that raised is deleted (`scheduler.cpp:371-385`; decision 6A of
+  executed, and a checkpoint save that raised is deleted (`scheduler.cpp:416-430`; decision 6A of
   the third round of 2026-12-07).
 - Events can also be scheduled **asynchronously** (`schedule_event_asynchronously`,
-  `scheduler.h:145`; `scheduler.cpp:267-273`) from callbacks and other threads. Each such thread,
+  `scheduler.h:150`; `scheduler.cpp:267-273`) from callbacks and other threads. Each such thread,
   and the simulation thread that takes the events, locks the queue's `std::mutex` with its own
   `std::lock_guard`; an atomic flag says without the mutex whether the queue may hold events
-  (`scheduler.h:225-231`). The events are merged in before any query
-  (`schedule_events_from_async_queue`, `scheduler.h:205`; `scheduler.cpp:276-304`), also right
-  before `handle_next_event` pops an event (`:351`). Only checkpoint saves use this
+  (`scheduler.h:258-264`). The events are merged in before any query
+  (`schedule_events_from_async_queue`, `scheduler.h:225`; `scheduler.cpp:276-311`), also right
+  before `handle_next_event` pops an event (`:396`). Only checkpoint saves use this
   (`src4/world.cpp:197`).
   - An event whose time is in an iteration that has already started, or in an earlier one, gets
-    the start of the first iteration that hasn't started (`scheduler.cpp:283-291`); inserting it
-    into a past bucket would abort (`Calendar::insert`, `scheduler.cpp:93`). An iteration has
+    the start of the first iteration that hasn't started (`scheduler.cpp:283-298`), and with
+    `Config.checkpoint_at_run_iterations_end` a checkpoint save gets where a call of
+    `run_iterations` starts or ends (§3.8); inserting it into a past bucket would abort (`Calendar::insert`, `scheduler.cpp:93`). An iteration has
     started once an event of it other than a checkpoint save has run:
-    `last_started_iteration_time` (`scheduler.h:214-218`) is set in `handle_next_event` before the
-    event runs, so that its callbacks see it (`scheduler.cpp:366-369`), and for a run's first
-    iteration in `skip_events_up_to_time` (`:419`).
+    `last_started_iteration_time` (`scheduler.h:239-243`) is set in `handle_next_event` before the
+    event runs, so that its callbacks see it (`scheduler.cpp:411-414`), and for a run's first
+    iteration in `skip_events_up_to_time` (`:465`).
   - **Event groups** (`begin_event_group`, `take_event_group_members`, `end_event_group`;
-    `scheduler.h:157-170`, `scheduler.cpp:307-335`): the first checkpoint save of an iteration
+    `scheduler.h:162-175`, `scheduler.cpp:352-380`): the first checkpoint save of an iteration
     takes the iteration's other saves out of the calendar (`Calendar::pop_events_at_front`,
     `scheduler.cpp:129`) and serves them (§3.8). While it runs, a save for its iteration taken from
-    the queue joins it instead of the calendar (`:292-297`). When the simulation continues after the
-    group, its iteration counts as started (`:330-332`), so a later request for it gets the next
+    the queue joins it instead of the calendar (`:299-304`). When the simulation continues after the
+    group, its iteration counts as started (`:375-377`), so a later request for it gets the next
     iteration. A save that raises ends its group itself, without starting the iteration (§3.8).
 
 All events derive from `BaseEvent` (`base_event.h:63`). The abstract interface:
@@ -351,8 +358,8 @@ The concrete event classes:
 | `CustomFunctionCallEvent` | `custom_function_call_event.h` | Python callback at a scheduled time |
 
 **The first time of a periodic event** (defragmentation, the two cleanups, the molecule-order
-shuffle, the sort) comes from `get_event_start_time` (`world.cpp:161-176`; called at `:328`, `:335`,
-`:342`, `:349`, `:361`):
+shuffle, the sort) comes from `get_event_start_time` (`world.cpp:161-176`; called at `:340`, `:347`,
+`:354`, `:361`, `:373`):
 - **A run from iteration 0** has the first one after one period.
 - **A run resumed at iteration i** has one at i when i is a multiple of the period, and otherwise
   at the next multiple. The run that saved the checkpoint saved it at the start of iteration i,
@@ -372,13 +379,13 @@ shuffle, the sort) comes from `get_event_start_time` (`world.cpp:161-176`; calle
 - **`SimulationConfig`** (`simulation_config.h:32`) — `class SimulationConfig : public
   BNG::BNGConfig`. It *inherits* libbng's configuration and adds MCell-specific spatial
   parameters: partition/subpart geometry, radial diffusion-step lookup tables
-  (`radial_2d_step`/`radial_3d_step`, `simulation_config.h:80-81`), cleanup
-  periodicities, memory limit, etc. `init()` (`simulation_config.h:113`) chains to
+  (`radial_2d_step`/`radial_3d_step`, `simulation_config.h:81-82`), cleanup
+  periodicities, memory limit, etc. `init()` (`simulation_config.h:118`) chains to
   `BNGConfig::init()` then builds the subpart edge length and radial step tables.
 
 ### 3.5 The simulation main loop
 
-`World::run_n_iterations()` (`world.cpp:430`) is the loop:
+`World::run_n_iterations()` (`world.cpp:442`) is the loop:
 
 ```
 do {
@@ -489,7 +496,7 @@ found during the vertex-index project (doc 08) and predates it.
     - It returns on fewer than two items (`:143-147`), since 2026-12-03. Before, an empty list made
       `n-1` wrap around (unsigned), and the loop read far out of bounds: `Model.apply_vertex_moves()`
       with no moves added, and the default `randomize_order=True`
-      (`libmcell/definition/model.yaml:241`), ended Python with a segmentation fault. Test
+      (`libmcell/definition/model.yaml:246`), ended Python with a segmentation fault. Test
       `pymcell4_positive/1535_apply_vertex_moves_none_queued`.
   - Planned:
     - at each iteration, a seeded shuffle of the clamps from `world->rng`, MCell's own loop, the
@@ -544,12 +551,12 @@ listed in `features/features.rst`.
        and that the next save into the folder deletes it first, and fails if it still cannot
        (`:280-289`; decision 4A of the third round of 2026-12-07; in `save_checkpoint`'s
        documentation since decision 1A of the fourth round,
-       `libmcell/definition/model.yaml:517-519`). The rename of step 4 changes only the parent
+       `libmcell/definition/model.yaml:524-526`). The rename of step 4 changes only the parent
        folder, while the delete needs write permission on `.old_<name>` itself: a write-protected
        checkpoint in a writable parent is moved but not deleted. On NFS, a file that a process of
        the same machine holds open is renamed to `.nfs<number>` until it is closed, so the folder
        isn't empty; MCell's own `CheckpointStateReader` holds `simulation_state.bin` open from
-       `load_checkpoint()` to the end of `initialize()` (`libmcell/api/model.cpp:537`). Runs of
+       `load_checkpoint()` to the end of `initialize()` (`libmcell/api/model.cpp:540`). Runs of
        2026-12-07 reproduced both cases.
 
     So a crash of the process or of the machine leaves under the name the previous checkpoint or
@@ -562,13 +569,13 @@ listed in `features/features.rst`.
     `simulation_state.py`) and isn't, and doesn't contain, the current working directory
     (`get_checkpoint_folder_state`, `checkpoint_files.cpp:191-235`). Otherwise
     `check_checkpoint_custom_dir` (`checkpoint_signals.cpp:178-192`) raises `RuntimeError`: at the
-    call of `Model.save_checkpoint` or `Model.schedule_checkpoint` (`libmcell/api/model.cpp:1171-1173`,
-    `:1237-1239`), and again at the save (`checkpoint_signals.cpp:228-231`), where the folders of
+    call of `Model.save_checkpoint` or `Model.schedule_checkpoint` (`libmcell/api/model.cpp:1217-1219`,
+    `:1283-1285`), and again at the save (`checkpoint_signals.cpp:228-231`), where the folders of
     all requests for the iteration are checked before any of them is saved (`:363-368`).
-  - **The count files at a save:** `World::flush_and_sync_buffers` (`src4/world.cpp:613-622`)
+  - **The count files at a save:** `World::flush_and_sync_buffers` (`src4/world.cpp:640-649`)
     writes the rows that the count buffers hold into their files and syncs each file: once for all
     checkpoints of an iteration (`checkpoint_signals.cpp:289-291`), and before an immediate
-    `Model.save_checkpoint` (`model.cpp:1200`). After `end_simulation` closed the files it only syncs
+    `Model.save_checkpoint` (`model.cpp:1246`). After `end_simulation` closed the files it only syncs
     them, since flushing a closed buffer opens its file again, and a file not opened for appending
     would be emptied. The state file then records each count file's size, 0 for a file that doesn't
     exist (`python_exporter.cpp:371-373`).
@@ -608,7 +615,7 @@ listed in `features/features.rst`.
     (step 1's version 1 too), and a length that doesn't match the number of molecules
     (`checkpoint_state.cpp:351-489`).
   - It reads the tables at once and the molecules in parts (`read_molecules`, `checkpoint_state.hpp:312-314`). The
-    restore reads 65,536 at a time (`libmcell/api/mcell4_converter.cpp:2302`). So resuming 1,000,000
+    restore reads 65,536 at a time (`libmcell/api/mcell4_converter.cpp:2304`). So resuming 1,000,000
     volume molecules needs about the memory of the run that saved them (test
     `checkpoint_memory/0010_resume_1M_vol_mols`).
   - `check_trailer` (`checkpoint_state.hpp:298-300`, `checkpoint_state.cpp:492-519`) reads the
@@ -619,13 +626,15 @@ listed in `features/features.rst`.
   library `mcell_xxh64` (§6.10). `xxh64_test` checks it against xxHash's published test vectors
   (test set `xxh64` of `mcell_tests/test_configs/external.toml`).
 - **When a checkpoint is saved** (since step 2 of stage 1, 2026-12-04; the rules are in
-  `schedule_checkpoint`'s documentation, `libmcell/definition/model.yaml:533-636`):
-  - `Model.schedule_checkpoint(N)` (`libmcell/api/model.cpp:1209-1247`) queues a
+  `schedule_checkpoint`'s documentation, `libmcell/definition/model.yaml:540-664`):
+  - `Model.schedule_checkpoint(N)` (`libmcell/api/model.cpp:1255-1293`) queues a
     `CustomFunctionCallEvent` that calls `save_checkpoint_func` at the start of iteration N, through
     the scheduler's queue for other threads (`World::schedule_checkpoint_event`,
-    `src4/world.cpp:201-210`, and `schedule_checkpoint_event_at_time`, `:181-198`). N = 0, and the
-    signals (`check_checkpointing_signal`, `:226-279`), ask for the current iteration + 1, read when
-    the request is made (`:207`).
+    `src4/world.cpp:201-220`, and `schedule_checkpoint_event_at_time`, `:181-198`). N = 0, and the
+    signals (`check_checkpointing_signal`, `:236-289`), ask for the current iteration + 1, read when
+    the request is made (`:208-213`); with `Config.checkpoint_at_run_iterations_end`, for the
+    simulation's start time, which has passed, so that the scheduler chooses the iteration when it
+    takes the request up (`:214-218`; below).
   - A request whose iteration has already started when the loop takes it, from a callback or from
     another thread, is saved at the start of the first iteration that hasn't started (§3.3), under
     that iteration's number. The save then warns (`libmcell/api/checkpoint_signals.cpp:318-325`) if
@@ -643,26 +652,53 @@ listed in `features/features.rst`.
     saved with these checkpoints as one not saved yet. While they are saved, the
     iteration hasn't started (§3.3, `end_event_group`), so another thread's request for it, or its
     `save_checkpoint()`, joins them, while N = 0 asks for the next iteration (in the documentation
-    since decision 3B of the sixth round, `model.yaml:607-609`). A save that raises an error ends
+    since decision 3B of the sixth round, `model.yaml:629-631`). A save that raises an error ends
     the requests of the iteration not saved yet and the group (`EndGroupOnError`, `checkpoint_signals.cpp:269-287`), and
     `handle_next_event` drops its event (§3.3): `run_iterations` raises the error at the start of
     the iteration, and a script that catches it can call `run_iterations` again, which runs the
     iteration from its start (decision 6A of the third round of 2026-12-07; in the documentation
-    since decision 1A of the fourth round, `model.yaml:564-567`). Before, the group stayed open and
-    the next scheduled save aborted the process (`scheduler.cpp:308`).
+    since decision 1A of the fourth round, `model.yaml:572-575`). Before, the group stayed open and
+    the next scheduled save aborted the process (`scheduler.cpp:353`).
   - `Model.save_checkpoint()` saves at once between calls of `run_iterations`. During an iteration,
     from a callback or another thread, and from another thread while a checkpoint function runs
     (below), it queues a save that continues the simulation, at the start of the first iteration
-    that hasn't started (`model.cpp:1176-1185`;
-    `World::schedule_checkpoint_event_at_next_iteration_start`, `world.cpp:213-217`).
+    that hasn't started (`model.cpp:1222-1231`;
+    `World::schedule_checkpoint_event_at_next_iteration_start`, `world.cpp:223-227`).
     "During an iteration" is `Model::iterations_running` (`model.h:326-329`), which `run_iterations`
-    sets before it releases the GIL and clears after it holds it again (`model.cpp:663-669`). A thread
+    sets before it releases the GIL and clears after it holds it again (`model.cpp:709-715`). A thread
     holds the GIL while it calls `save_checkpoint`, so it can't see the flag false while
     `run_iterations` runs.
+  - **With `Config.checkpoint_at_run_iterations_end`** (stage 2, L3b, 2026-12-18; the rules are in
+    its documentation, `libmcell/definition/simulation_setup.yaml:245-267`, and in
+    `schedule_checkpoint`'s, `model.yaml:587-591`, `:619-624`, `:632-637`): for a model coupled to
+    another simulator, which exchanges data with MCell between calls of `run_iterations`, the
+    checkpoints whose iteration MCell chooses are saved where a call ends, an exchange point. These
+    are N = 0, the signals, `save_checkpoint()` during an iteration, and a request whose iteration
+    had started.
+    - Each call of `run_n_iterations` gives the scheduler the iterations where it starts and ends
+      (`begin_run_iterations`, `src4/world.cpp:451-455`), and a guard gives it the one where the
+      call returned, also when an error leaves the call (`end_run_iterations`, `:456-464`;
+      `scheduler.cpp:340-349`).
+    - These requests ask for a time that has passed, so `schedule_events_from_async_queue` moves
+      them (`scheduler.cpp:289-296`) to `get_first_open_run_iterations_time` (`:314-337`): before a
+      call starts, and between calls, the iteration where it starts or the last one returned, which
+      the next call saves first; during a call, its end, which the next call saves before anything
+      else, or `end_simulation()`; between calls after an error left the last call in the middle of
+      an iteration, the first iteration that hasn't started (TODO §13.26). While a call saves the
+      checkpoints of its first iteration, that iteration isn't open for a request taken up
+      meanwhile, which goes to the call's end (`:315-321`).
+    - A request for a later iteration, and `save_checkpoint()` between calls, save as without the
+      switch.
+    - World's copy (`src4/simulation_config.h:110-112`) is set by `initialize()`
+      (`libmcell/api/mcell4_converter.cpp:420`) and goes to the scheduler (`src4/world.cpp:322`).
+      The generated setter refuses the value after `initialize()`, and a checkpoint's `model.py`
+      sets it when it is True (`libmcell/generated/gen_config.cpp:403-404`).
+    - Tests `pymcell4_positive/2740_checkpoint_at_run_iterations_end` and
+      `pymcell4_positive/2741_resume_exact_hybrid_clock_exchange_every_10`.
 - **The checkpoint function** (since step 4 of stage 1, 2026-12-07, decisions 1A–8B; the rules are in
-  the documentation of `Model.register_checkpoint_callback`, `libmcell/definition/model.yaml:384-426`,
+  the documentation of `Model.register_checkpoint_callback`, `libmcell/definition/model.yaml:389-431`,
   of `CheckpointInfo`, `callbacks.yaml:3-45`, and of `CheckpointTrigger`, `constants.yaml:325-348`):
-  - `Model.register_checkpoint_callback(function, context)` (`libmcell/api/model.cpp:1079-1085`) appends
+  - `Model.register_checkpoint_callback(function, context)` (`libmcell/api/model.cpp:1125-1131`) appends
     to `Callbacks::checkpoint_callbacks` (`libmcell/api/callbacks.h:227`, `callbacks.cpp:189-194`),
     also before `initialize()`, since no ids are involved. Each call adds an entry, also for a
     function registered before.
@@ -677,13 +713,13 @@ listed in `features/features.rst`.
     simulation took them up (decision 1A).
     - Each request's context holds its trigger (`CheckpointSaveEventContext::trigger`,
       `checkpoint_signals.h:43-45`), set by `create_checkpoint_save_event_context`
-      (`model.cpp:1142-1160`) and by `World::check_checkpointing_signal` (`src4/world.cpp:232-234`,
-      `:241`, `:246`, `:251`, `:272`).
+      (`model.cpp:1188-1206`) and by `World::check_checkpointing_signal` (`src4/world.cpp:242-244`,
+      `:251`, `:256`, `:261`, `:282`).
     - `save_checkpoint_func` collects the triggers per folder (`checkpoint_signals.cpp:341`) and
       passes them, with `!folder.stops`, to the save (`:372-373`). An immediate
-      `Model.save_checkpoint()` passes `[SAVE_CHECKPOINT]` and True (`model.cpp:1201-1203`).
+      `Model.save_checkpoint()` passes `[SAVE_CHECKPOINT]` and True (`model.cpp:1247-1249`).
   - **The calls:** `Callbacks::do_checkpoint_callbacks` (`callbacks.cpp:197-230`) takes the GIL.
-    `run_iterations` has released it for the scheduled saves (`model.cpp:673`), while
+    `run_iterations` has released it for the scheduled saves (`model.cpp:719`), while
     `save_checkpoint` between calls and `end_simulation` hold it already (nanobind's
     `gil_scoped_acquire` is `PyGILState_Ensure`). It returns when no function is registered, so a run
     without one calls no Python code. Otherwise it copies the list and calls the copy in order, so a
@@ -692,10 +728,10 @@ listed in `features/features.rst`.
     read through `:205-223`).
   - **Refused while a function runs** (decisions 5A and 6A), each with a `RuntimeError`:
     `run_iterations` and `end_simulation` from any thread
-    (`Model::error_if_checkpoint_callback_running`, `model.h:211-218`, called at `model.cpp:657` and
-    `:683`); from the function's thread, `save_checkpoint` (`:1167-1170`) and `schedule_checkpoint` for
-    the iteration being saved (`:1227-1235`). Another thread's `save_checkpoint()` is queued, as during
-    an iteration (`:1176-1185`): during the scheduled saves of iteration N, which hasn't started
+    (`Model::error_if_checkpoint_callback_running`, `model.h:211-218`, called at `model.cpp:700` and
+    `:729`); from the function's thread, `save_checkpoint` (`:1213-1216`) and `schedule_checkpoint` for
+    the iteration being saved (`:1273-1281`). Another thread's `save_checkpoint()` is queued, as during
+    an iteration (`:1222-1231`): during the scheduled saves of iteration N, which hasn't started
     (§3.3), it joins N's saves; during an immediate save, it is saved when the next
     `run_iterations` starts (test `nutmeg4_pymcell4/2791`).
   - **An error** (decision 4A): `do_checkpoint_callbacks` prints a warning and lets the exception
@@ -732,17 +768,17 @@ listed in `features/features.rst`.
   - **The requests not saved yet** go into the state file, no longer into `model.py` as
     `schedule_checkpoint` calls (decision 2A of 2026-12-09). The save takes them from the
     scheduler's calendar (`python_exporter.cpp:390-414`), after `get_all_events_with_type_index` has
-    moved the requests that other threads queued into it (`src4/scheduler.h:183-188`). A request for
+    moved the requests that other threads queued into it (`src4/scheduler.h:203-208`). A request for
     the iteration being saved is gone from the calendar by then, as `save_checkpoint_func` took it
     (above).
-- **The load:** `Model.load_checkpoint(dir)` (`libmcell/api/model.cpp:1306-1357`), before
+- **The load:** `Model.load_checkpoint(dir)` (`libmcell/api/model.cpp:1352-1403`), before
   `initialize()`.
   - It refuses a call after `initialize()`, a second call, a folder without `simulation_state.bin`
     (pointing to the checkpoint's own `model.py` when the folder has the older format's
     `simulation_state.py`), and a checkpoint saved after vertices were moved during the run.
   - It reads the header and the tables. Since step 6 (decisions 7A and 8A of 2026-12-09) it then
     checks the trailer (`check_trailer`, above) and the sizes and checksums of the five Python files
-    (`model.cpp:1331-1334`). `check_checkpoint_python_files` (`:1271-1303`) refuses a changed or
+    (`model.cpp:1377-1380`). `check_checkpoint_python_files` (`:1317-1349`) refuses a changed or
     missing file, naming all of them, sorted, a missing one with "(missing)": "Checkpoint ... was
     modified after it was saved, changed files: .... A modified checkpoint cannot be resumed, undo
     the edits. Any change to the resumed model must be made in customization.py, through
@@ -753,35 +789,35 @@ listed in `features/features.rst`.
       `load_checkpoint` itself (test `pymcell4_positive/2716`).
   - It sets `config.initial_iteration` and `config.initial_time`, keeps the folder as it was given
     (`Model::checkpoint_dir`, `libmcell/api/model.h:271-272`), for the messages of `initialize()`,
-    and keeps the saved numbers of callbacks for the warning of "The resume" (`model.cpp:1348-1351`).
+    and keeps the saved numbers of callbacks for the warning of "The resume" (`model.cpp:1394-1397`).
   - Since the end of stage 1 (2026-12-14, TODO §13.18) it then points each species' molecule type
     that has no values set at the list's molecule type of that name when that one has values
     (`Subsystem::link_species_to_listed_elementary_molecule_types`,
-    `libmcell/api/subsystem.cpp:171-194`, called at `model.cpp:1353-1354`): the half of
+    `libmcell/api/subsystem.cpp:171-194`, called at `model.cpp:1399-1400`): the half of
     `initialize()`'s rule by name that keeps the list's type whole (`subsystem.cpp:138-145`). A
     checkpoint writes its species by name, and the parse of a name gives molecule types without
     values, so a value set through `model.find_species('a').elementary_molecules[0].elementary_molecule_type`
     before `initialize()` is set on the list's type, as one set through
     `find_elementary_molecule_type` is (test `pymcell4_positive/2738`).
   - Since step 5 of stage 1 (2026-12-08) it then records the model as it finds it
-    (`record_model_at_load_checkpoint`, `model.cpp:1514-1536`; `Model::CheckpointModelRecord`,
+    (`record_model_at_load_checkpoint`, `model.cpp:1560-1582`; `Model::CheckpointModelRecord`,
     `model.h:291-315`) and marks the objects that a resumed model keeps
-    (`mark_objects_kept_from_checkpoint`, `model.cpp:1539-1634`); see the next item.
+    (`mark_objects_kept_from_checkpoint`, `model.cpp:1585-1680`); see the next item.
   - `initialize()` refuses changes to those two values, and the older format's
     `Model.checkpointed_molecules` or `Config.initial_rng_state` together with a loaded checkpoint
-    (`model.cpp:475-487`).
+    (`model.cpp:478-490`).
   - After `World::init_simulation`, `MCell4Converter::convert_after_init` restores the state, then
-    applies the changes made before `initialize()` (`model.cpp:533`;
-    `mcell4_converter.cpp:1903-1918`). Then `initialize()` makes again the checkpoint requests not
-    saved yet (`model.cpp:534-536`; `schedule_checkpoint_requests_not_saved_yet`, `:1250-1268`;
-    `World::schedule_checkpoint_event_not_saved_yet`, `src4/world.cpp:220-223`), on every resume, a
-    default folder named for the resumed run's seed, and closes the file (`model.cpp:537`).
+    applies the changes made before `initialize()` (`model.cpp:536`;
+    `mcell4_converter.cpp:1905-1920`). Then `initialize()` makes again the checkpoint requests not
+    saved yet (`model.cpp:537-539`; `schedule_checkpoint_requests_not_saved_yet`, `:1296-1314`;
+    `World::schedule_checkpoint_event_not_saved_yet`, `src4/world.cpp:230-233`), on every resume, a
+    default folder named for the resumed run's seed, and closes the file (`model.cpp:540`).
 - **The resume** (since step 6 of stage 1, 2026-12-09, decisions 1A–6A of that day; DESIGN §8.3).
   The checkpoint's own `model.py` does it all, imported by the model's `model.py` as module `model`
   (`get_resume_from_checkpoint_code`, `python_export_constants.cpp:54-85`, unchanged) or run as a
   script from the model's folder. The documentation says so since decision 14A:
-  `load_checkpoint`'s (`libmcell/definition/model.yaml:649-659`, `:710-713`),
-  `schedule_checkpoint`'s (`:569-577`) and `CheckpointTrigger`'s (`constants.yaml:326-329`).
+  `load_checkpoint`'s (`libmcell/definition/model.yaml:677-687`, `:738-741`),
+  `schedule_checkpoint`'s (`:577-585`) and `CheckpointTrigger`'s (`constants.yaml:326-329`).
   Under `if __name__ != '__mp_main__':` it calls `load_checkpoint` and then takes the model's
   `customization`:
   - imported, the module that the importing `model.py` imported (`sys.modules`); run, the
@@ -797,8 +833,8 @@ listed in `features/features.rst`.
     `end_simulation()`; when `custom_init_and_run` is defined, after a warning on stderr that its run
     loop, callbacks and coupled simulators aren't resumed (4A).
   - **The callbacks' warning** (6A): when the resumed model first runs iterations or saves a
-    checkpoint (`model.cpp:658-661`, `:1174`), `warn_about_callbacks_not_registered_again`
-    (`:624-653`; `model.h:275-285`) warns once for each kind of callback with fewer functions
+    checkpoint (`model.cpp:704-707`, `:1220`), `warn_about_callbacks_not_registered_again`
+    (`:627-656`; `model.h:275-285`) warns once for each kind of callback with fewer functions
     registered than the saved model had.
   - **A fresh run** of a data model's `model.py` registers `custom_save_checkpoint` too, before
     `custom_init_and_run` or `initialize()` (`utils/data_model_to_pymcell/mcell4_generator.cpp:1386-1391`),
@@ -837,13 +873,13 @@ listed in `features/features.rst`.
   - A resumed script that asks again for a request that `initialize()` made again has it twice: the
     folder is saved once, with both triggers, and the earlier checkpoints record both requests.
     `schedule_checkpoint`'s documentation says so since decision 4A of that round
-    (`model.yaml:572-574`).
+    (`model.yaml:580-582`).
 - **What a resumed model may change** (since step 5 of stage 1, 2026-12-08, decisions 1A–16A of that
   day). The model may be changed between `load_checkpoint()` and `initialize()`, and the changes apply
   from the checkpoint's iteration T. `load_checkpoint()` must come right after the model was built
   from the checkpoint's files, as their `model.py` calls it: what the model has then counts as the
   checkpoint's, except a rate (8B, below). `load_checkpoint`'s documentation says so since decision
-  1A of the third round (`libmcell/definition/model.yaml:644-649`); a script that builds the model
+  1A of the third round (`libmcell/definition/model.yaml:672-677`); a script that builds the model
   itself must call it the same way.
   - **Kept, refused by the setters from `load_checkpoint()` until `initialize()`** (decisions 1A, 2A
     and 5A): the time step, the surface grid density, the geometry, the surface classes, the species
@@ -853,7 +889,7 @@ listed in `features/features.rst`.
       refuse every value, since `gen.py` writes that check after the `initialized` one
       (`libmcell/definition/gen.py:528-531`). `in_loaded_checkpoint` is set on objects whose
       hand-written setters refuse only some values: `Config.time_step` and `.surface_grid_density`
-      (`libmcell/api/api_config.h:68-81`); `Species.name`, `.elementary_molecules` and
+      (`libmcell/api/api_config.h:64-77`); `Species.name`, `.elementary_molecules` and
       `.compartment_name` (`libmcell/api/species.h:45-65`); `ElementaryMoleculeType.name` and
       `.components` (`libmcell/api/elementary_molecule_type.h:53-65`); a rule's `reactants`, and a
       `rev_rate` that would make it reversible or irreversible, which would add or remove a BNG
@@ -866,15 +902,15 @@ listed in `features/features.rst`.
       themselves.
     - `Model` is not a `BaseDataClass`. It refuses replacing `config`, `geometry_objects` or
       `surface_classes` (`model.h:185-241`), `add_geometry_object` and `add_surface_class`
-      (`model.cpp:1767-1787`), and `add_instantiation` or `add_subsystem` that bring geometry
-      objects or surface classes (`:78-101`).
+      (`model.cpp:1813-1833`), and `add_instantiation` or `add_subsystem` that bring geometry
+      objects or surface classes (`:81-104`).
     - The messages name the value, then give the rule (`MSG_RESUMED_MODEL_KEEPS`,
       `base_data_class.h:22-26`): "Value 'time_step' of Config cannot be set after
       Model.load_checkpoint(). A resumed model keeps the checkpoint's time step, geometry, surface
       classes, surface grid density and species names." The refusals for rules give advice
       instead: set the rate to 0 and add a new rule.
     - `initialize()` clears the marks once it has set the objects initialized
-      (`clear_checkpoint_marks`, `model.cpp:1637-1644`, at `:527`). The setters then refuse with
+      (`clear_checkpoint_marks`, `model.cpp:1683-1690`, at `:530`). The setters then refuse with
       the messages of a model that loaded no checkpoint; objects that the model doesn't use, and
       so aren't set initialized, such as a surface class that no geometry names, behave as on a
       fresh model.
@@ -884,14 +920,14 @@ listed in `features/features.rst`.
     their walls and surface classes; the initial surface releases of the object and of its regions,
     which `initial_surface_releases.append(…)` changes, since decision 4A of the third round), of
     each surface class (its pattern with the orientation, type, concentration and properties), and
-    of each rule's reactants (`KeptValuesHash` and the checksum functions, `model.cpp:1387-1508`).
-    `initialize()` compares them by position (`check_kept_values_for_resume`, `:1721-1752`, at
-    `:489`): "The geometry of GeometryObject box was changed after Model.load_checkpoint(). A resumed
+    of each rule's reactants (`KeptValuesHash` and the checksum functions, `model.cpp:1433-1554`).
+    `initialize()` compares them by position (`check_kept_values_for_resume`, `:1767-1798`, at
+    `:492`): "The geometry of GeometryObject box was changed after Model.load_checkpoint(). A resumed
     model keeps …". It compares the model with itself at `load_checkpoint()`, not with the
     checkpoint, so the format doesn't change. Another number of geometry objects or surface classes
     is refused by the restore.
   - **Rules** (9A): the checkpoint's rules stay, in their order, and new rules come after them
-    (`check_reaction_rules_for_resume`, `model.cpp:1686-1718`, at `:488`), because the restore finds
+    (`check_reaction_rules_for_resume`, `model.cpp:1732-1764`, at `:491`), because the restore finds
     saved variable rates by BNG rule number, and a reaction class orders its pathways by it. Products
     may change: nothing restored depends on them. Each new unimolecular rule redraws the unimolecular
     reaction times of the restored molecules it applies to (`World::reset_unimol_rxn_times`).
@@ -899,26 +935,26 @@ listed in `features/features.rst`.
     `initialize()`, whether that set came before or after `load_checkpoint()`
     (`ReactionRule::get_fwd_rate_before_sets` and the others, `libmcell/api/reaction_rule.h:138-156`);
     the checkpoint's files set rates only in constructors. `convert_rxns` builds the checkpoint's
-    rules with those values (`mcell4_converter.cpp:688-697`), so that the restore finds them as the
-    saved run left them. After the restore, `apply_rate_changes_and_new_rules` (`:2498-2526`) sets
+    rules with those values (`mcell4_converter.cpp:690-699`), so that the restore finds them as the
+    saved run left them. After the restore, `apply_rate_changes_and_new_rules` (`:2500-2528`) sets
     the new rates as a set after `initialize()` does, through `update_rxn_rate`, and redraws the
     restored molecules' unimolecular reaction times when a unimolecular rate changes. A new table of
     variable rates, or a fixed rate instead of one, goes through libbng's `replace_variable_rates`
-    (doc 01 §7), with the table's position after T (`apply_fwd_rate_change`, `:2539-2560`); the times
+    (doc 01 §7), with the table's position after T (`apply_fwd_rate_change`, `:2541-2562`); the times
     are redrawn also when only a later entry changes, because they were drawn up to the table's next
     entry. A rate changed this way gives the files of an uninterrupted run that sets it between
     `run_iterations` calls at T (test `2732`). A `rev_rate` set before `load_checkpoint()` that makes
     a rule reversible or irreversible, which only a script that builds the model itself can set,
     would build the rule without its reverse reaction or with it. Before anything is converted,
     `initialize()` refuses it (decision 3A of the third round; `check_reaction_rules_for_resume`,
-    `model.cpp:1704-1717`): "ReactionRule a_to_b was made reversible after it was created. A resumed
+    `model.cpp:1750-1763`): "ReactionRule a_to_b was made reversible after it was created. A resumed
     model builds the checkpoint's reaction rules with the rates they were created with, as the
     checkpoint's files create them. Create it with its reverse rate." Before, such a resume was
     accepted without the reverse reaction.
   - **New and changed species, release sites and visualization outputs** (10B): the species that
     `load_checkpoint()` didn't find in the model, and the release sites and visualization outputs that
     it didn't find or that name other species than they did then, are converted after the restore
-    (`MCell4Converter::convert_deferred_objects`, `mcell4_converter.cpp:2581-2595`; the lists,
+    (`MCell4Converter::convert_deferred_objects`, `mcell4_converter.cpp:2583-2597`; the lists,
     `mcell4_converter.h:206-212`). So a new species gets an ID after the saved ones, and a species
     that the saved run created is found by its name. Their events skip their times before T one by
     one (`schedule_event_from_resume_time`, `:2558-2573`), as `Scheduler::skip_events_up_to_time`
@@ -927,42 +963,42 @@ listed in `features/features.rst`.
     site that alone defines `A(b,c~0)`.
   - **Counts** (9A): counts past the checkpoint's are new; they count from zero and their files start
     at T. One that would write a file of the checkpoint's counts is refused before anything is
-    written (`model.cpp:366-388`).
+    written (`model.cpp:369-391`).
   - **Diffusion** (11A, 16A): D, the custom time step and the custom space step stay settable,
     through `ElementaryMoleculeType`, since a `Species` ignores them after its constructor (TODO
     §13.14). A molecule type with both steps set uses the time step, without a message
     (`libmcell/api/bng_converter.cpp:131-135`), so a change from a custom time step to a custom space
     step sets `custom_time_step = m.FLT_UNSET` first (TODO §13.23; test `2739`). A molecule whose
     species couldn't diffuse at the save (`CheckpointMolecule::NOT_DIFFUSING_AT_SAVE`) takes its
-    first step at T when it can now (`mcell4_converter.cpp:2331-2337`). Molecules that need to be
+    first step at T when it can now (`mcell4_converter.cpp:2333-2339`). Molecules that need to be
     scheduled now but aren't in the saved order join it after the saved ones, in ID order, with T as
     their next step time, as new molecules join it during a run; the ones that no longer need it
-    leave it (`:2412-2448`).
+    leave it (`:2414-2450`).
   - **`Config`** (6A, 7A): new partition sizes apply, since the restore computes each volume
     molecule's subpartition from its position; a volume molecule outside the new partition is
     refused, as leaving the partition is fatal during a run. The other physics fields apply from T.
 - **The outputs of a resumed run** (since step 3 of stage 1, 2026-12-07, decisions 2A, 6A and 8A;
-  `check_outputs_for_resume` and `change_outputs_for_resume`, `model.cpp:325-464`; the rules are in
-  `load_checkpoint`'s documentation, `model.yaml:637-713`). The run that saved the checkpoint, at
+  `check_outputs_for_resume` and `change_outputs_for_resume`, `model.cpp:328-467`; the rules are in
+  `load_checkpoint`'s documentation, `model.yaml:665-741`). The run that saved the checkpoint, at
   iteration T, may have gone on after it and crashed, stopped or finished, in the same folder.
-  - **Before anything is written** (`model.cpp:491`), `initialize()` refuses a count file shorter
+  - **Before anything is written** (`model.cpp:494`), `initialize()` refuses a count file shorter
     than at the save, whose rows before T are incomplete. It collects the count files longer than
     at the save, and the frames of iterations T and later
     (`VizOutputEvent::find_files_from_iteration`, `src4/viz_output_event.cpp:89-124`). If there are
     any and the seed's run report says that the run finished, it refuses too: resuming would
     overwrite that run's results. "Finished" means that the report's last "Simulation …" line ends
-    with "all iterations were finished." (`run_report_says_finished`, `model.cpp:155-170`;
+    with "all iterations were finished." (`run_report_says_finished`, `model.cpp:158-173`;
     `RUN_REPORT_FINISHED`, `src4/simulation_config.h:20`). A resume with another seed follows the
     item "Another seed" below instead.
-  - **After the state was restored** (`model.cpp:539-543`) nothing can refuse the model any more:
+  - **After the state was restored** (`model.cpp:542-546`) nothing can refuse the model any more:
     the longer count files are cut back to their sizes at the save, the frames of iterations T and
     later are deleted, and `World::report_run_start` adds "Simulation resumed from a checkpoint" to
     the run report. So a refused resume, also one refused by the restore, leaves the run report,
     the count files and the frames as they were (test `pymcell4_positive/2724`, case
     `mismatch_changes_nothing`).
   - **The count files are appended to** on a resume, whatever `Config.append_to_count_output_data`
-    is (`mcell4_converter.cpp:1705-1708`). A count file opened for appending is opened at its first
-    flush, not when its buffer is created (`open_count_buffer_at_creation`, `world.cpp:572-580`), so
+    is (`mcell4_converter.cpp:1707-1710`). A count file opened for appending is opened at its first
+    flush, not when its buffer is created (`open_count_buffer_at_creation`, `world.cpp:599-607`), so
     that `initialize()` can still cut it. A count file that doesn't exist is created then and
     starts at T, and a new or empty `.gdat` file gets its header (`CountBuffer::open`,
     `src4/count_buffer.cpp:133-166`). Without a checkpoint, a file not opened for appending is
@@ -970,14 +1006,14 @@ listed in `features/features.rst`.
   - **Limitation:** only the sizes of count files are compared. A count file that another run wrote
     again after the save, at least as long, isn't detected.
   - **Another seed** (since step 5, 2026-12-08, decisions 13A, 14A and 15B, and 5B and 6A of
-    their third round; `check_outputs_for_new_seed`, `model.cpp:199-322`): the resumed run writes
+    their third round; `check_outputs_for_new_seed`, `model.cpp:202-325`): the resumed run writes
     the checkpoint's outputs into the new seed's folders.
     - Before anything is written, `initialize()` replaces the folder `seed_00001` by `seed_00002` in
       the file names of the checkpoint's counts and the prefixes of its visualization outputs
       (`replace_seed_dir_name`, `src4/simulation_config.cpp:205-224`). It changes the API objects
-      (`rename_outputs_for_new_seed`, `model.cpp:440-448`), so later checkpoints save the new names.
+      (`rename_outputs_for_new_seed`, `model.cpp:443-451`), so later checkpoints save the new names.
     - It refuses a count that would still write a file of the checkpoint's seed; a visualization
-      output that would write frames with a prefix of the checkpoint's seed (`model.cpp:260-262`),
+      output that would write frames with a prefix of the checkpoint's seed (`model.cpp:263-265`),
       i.e. one of the checkpoint's whose prefix has no seed folder, such as `./viz/Scene`, and so
       keeps its name, or a new one that names such a prefix ("… cannot be resumed with seed 2: a
       visualization output writes frames with the prefix ./viz/Scene, which holds results of seed 1.
@@ -996,24 +1032,24 @@ listed in `features/features.rst`.
       start." The random generators are not restored (below), and the restored volume and surface
       molecules' unimolecular reaction times, which the saved run drew, are drawn again, each at
       the molecule's next step, so that runs resumed from one checkpoint with different seeds are
-      independent (`World::reset_unimol_rxn_times_of_all_molecules`, `src4/world.cpp:792-800`,
-      called by `restore_checkpoint_state`, `mcell4_converter.cpp:2095`). As for a changed rate, a
+      independent (`World::reset_unimol_rxn_times_of_all_molecules`, `src4/world.cpp:819-827`,
+      called by `restore_checkpoint_state`, `mcell4_converter.cpp:2097`). As for a changed rate, a
       molecule that can't diffuse and waits for its reaction gets T as its next step time
-      (`World::reset_unimol_rxn_time`, `src4/world.cpp:803-820`).
+      (`World::reset_unimol_rxn_time`, `src4/world.cpp:830-847`).
     - The run report and the later checkpoints are the new seed's, through `Config.seed`.
-- **The restore** (`MCell4Converter::restore_checkpoint_state`, `mcell4_converter.cpp:2060-2097`), in
+- **The restore** (`MCell4Converter::restore_checkpoint_state`, `mcell4_converter.cpp:2062-2099`), in
   this order:
   1. **The time step and the length unit** must be the model's.
-  2. **Species** (`:2103-2192`). Saved IDs must name the model's species. Species that
+  2. **Species** (`:2105-2194`). Saved IDs must name the model's species. Species that
      initialization created but the saved run's species cleanup removed are removed again. Species
      created during the run are added with their IDs (`SpeciesContainer::set_next_species_id`,
      doc 01 §7). Then the next species ID and each species' flags (removable, instantiated) are set
      as saved. IDs order some outputs, e.g. visualization files.
-  3. **Geometry objects** by name, with their numbers of walls (`:2195-2229`). **Counted volumes** in
-     their saved order, so that they get the same indices (`:2234-2250`).
-  4. **Variable rates** (`restore_checkpoint_rates`, `:2253-2284`): each checkpoint rule's position
+  3. **Geometry objects** by name, with their numbers of walls (`:2197-2231`). **Counted volumes** in
+     their saved order, so that they get the same indices (`:2236-2252`).
+  4. **Variable rates** (`restore_checkpoint_rates`, `:2255-2286`): each checkpoint rule's position
      in its table and the rate in force (`RxnRule::restore_variable_rate_state`, doc 01 §7).
-  5. **Molecules** (`:2287-2463`).
+  5. **Molecules** (`:2289-2465`).
      - Volume molecules keep their saved counted volume, since computing it again from the position
        can give another volume close to a wall. Their subpartition is computed from the position,
        with the model's partition sizes, and their compartment must be the saved one (since step 5,
@@ -1025,10 +1061,10 @@ listed in `features/features.rst`.
      - Last come the saved order and the next molecule ID (`restore_molecule_order_from_checkpoint`,
        `:1123-1130`), and the pairs of surface molecules as they were, also those of defunct
        molecules (`restore_paired_molecules_from_checkpoint`, `:1132-1136`;
-       `mcell4_converter.cpp:2450-2462`). Vertex moves after the resume use them: a moved wall
+       `mcell4_converter.cpp:2452-2464`). Vertex moves after the resume use them: a moved wall
        that holds a paired molecule moves the wall of its partner too
        (`Partition::apply_vertex_moves_per_object`, `src4/partition.cpp:349-354`).
-  6. **Reaction totals** (`mcell4_converter.cpp:2469-2496`), matched by position in `Model.counts`, go into
+  6. **Reaction totals** (`mcell4_converter.cpp:2471-2498`), matched by position in `Model.counts`, go into
      `initial_reactions_count`, which counting adds (`src4/mol_or_rxn_count_event.cpp:555-556`).
      Each saved count's file is compared in the folder of the resumed run's seed (`:2474-2480`);
      counts past the saved ones are new.
@@ -1037,8 +1073,8 @@ listed in `features/features.rst`.
   - Then `convert_after_init` applies the rates set before `initialize()` and converts the new and
     changed objects (above).
   - **Errors:** a model that differs from the checkpoint gets "Checkpoint file … does not match the
-    model, …" (`checkpoint_mismatch`, `mcell4_converter.cpp:2018-2020`). A file that contradicts itself gets "… is
-    damaged, …" (`checkpoint_damaged`, `:2024-2026`).
+    model, …" (`checkpoint_mismatch`, `mcell4_converter.cpp:2020-2022`). A file that contradicts itself gets "… is
+    damaged, …" (`checkpoint_damaged`, `:2026-2028`).
 - **A resume is exact:** the resumed run writes the uninterrupted run's count, visualization and
   checkpoint files byte for byte. Since step 3 its checkpoints record the sizes of its count files,
   so they equal the uninterrupted run's when the resumed run's folder holds the count files of the
@@ -1217,26 +1253,26 @@ integration boundary is clean: `World` owns one `BNG::BNGEngine`, and
 
 | MCell-side construct | libbng type | Where |
 |---|---|---|
-| `World::bng_engine` | `BNG::BNGEngine` | `world.h:277` |
+| `World::bng_engine` | `BNG::BNGEngine` | `world.h:280` |
 | `SimulationConfig` | `: public BNG::BNGConfig` | `simulation_config.h:32` |
-| `World::get_all_species()` | `BNG::SpeciesContainer&` | `world.h:192` → `bng_engine.get_all_species()` |
-| `World::get_all_rxns()` | `BNG::RxnContainer&` | `world.h:195` → `bng_engine.get_all_rxns()` |
+| `World::get_all_species()` | `BNG::SpeciesContainer&` | `world.h:195` → `bng_engine.get_all_species()` |
+| `World::get_all_rxns()` | `BNG::RxnContainer&` | `world.h:198` → `bng_engine.get_all_rxns()` |
 | BNGL/compartment data | `bng_engine.get_data()` → `BNG::BNGData` | `partition.cpp:901` |
 
 The call surface MCell4 actually uses:
 
 - **`SpeciesContainer`** — `get_all_species().get(species_id)` returns a `BNG::Species`
-  (`world.cpp:810`); `.get_count()` (`world.cpp:303`) and `.dump()` (`world.cpp:739`).
+  (`world.cpp:837`); `.get_count()` (`world.cpp:313`) and `.dump()` (`world.cpp:766`).
   Used everywhere the engine needs a species' diffusion constant, mass, flags, etc.
 - **`RxnContainer`** — `get_all_rxns().get(rxn_rule_id)` returns a `BNG::RxnRule`
-  (`world.cpp:770`); `.dump()` (`world.cpp:740`). The reaction-utility `.inl`
+  (`world.cpp:797`); `.dump()` (`world.cpp:767`). The reaction-utility `.inl`
   (`rxn_utils.inl`) consults BNG rxn classes during diffusion to decide outcomes.
 - **`BNGData`** — `bng_engine.get_data().get_compartment(id)` returns a
   `BNG::Compartment` (`partition.cpp:901,907`), used for compartment hierarchy /
-  region containment. `.dump()` (`world.cpp:738`).
+  region containment. `.dump()` (`world.cpp:765`).
 - **`BNGConfig`** — `SimulationConfig::init()` calls `BNGConfig::init()`
-  (`simulation_config.h:114`); final warnings via
-  `bng_engine.get_config().print_final_warnings()` (`world.cpp:691`).
+  (`simulation_config.h:119`); final warnings via
+  `bng_engine.get_config().print_final_warnings()` (`world.cpp:718`).
 - **BNGL parsing** (`parse_bngl_file`) and BNGL export (`bngl_exporter.cpp`,
   `bng_data_to_datamodel_converter.cpp`) are driven from MCell through the BNG engine
   on the Python/BNGL path.
@@ -1349,7 +1385,7 @@ and before anything uses the mesh.
 
 | Front end | Where | Input |
 |---|---|---|
-| Python API | `Model.initialize()` → `MCell4Converter::convert_before_init` (`mcell4_converter.cpp:67`) → `check_geometry_objects` (`:74`, `:926`), after `convert_simulation_setup`, which sets the seed and the length unit | `MeshUtils::check_lists` (`mesh_table.hpp:365`) on `vertex_list`, `wall_list` and the surface regions' wall indices, as they are at `initialize()`. Changes made through setters after the constructor are checked too. |
+| Python API | `Model.initialize()` → `MCell4Converter::convert_before_init` (`mcell4_converter.cpp:67`) → `check_geometry_objects` (`:74`, `:928`), after `convert_simulation_setup`, which sets the seed and the length unit | `MeshUtils::check_lists` (`mesh_table.hpp:365`) on `vertex_list`, `wall_list` and the surface regions' wall indices, as they are at `initialize()`. Changes made through setters after the constructor are checked too. |
 | MCell4's MDL path: an MDL file run with `mcell -mcell4` (also `-mdl2datamodel4`) | MCell3's parser runs first (`src/mcell.c:68`). Then MCell4 checks every wall's vertex indices (`check_vertex_indices_before_mcell3_init`, `mcell3_world_converter.cpp:528`, called at `src/mcell.c:74`; below), and MCell3's initialization runs (`:83`). Then `MCell3WorldConverter::convert_geometry_objects` (`mcell3_world_converter.cpp:561`) starts with `check_polygonal_objects` (`:482`, `:567`). | Before MCell3's initialization, pass 0 on the walls MCell3's parser stored (`polygon_object::element`). Then `MeshUtils::check_parsed_walls` (`mesh_table.hpp:375`) on the same walls; the converter adds one MCell4 vertex per MCell3 vertex, in order (`mcell3_world_converter.cpp:862`). |
 | `data_model_to_pymcell` | the volume of a BNGL compartment (§6.6) | `MeshUtils::check_mesh` (`data_model_geometry.cpp:51`) on the data model's lists |
 
@@ -1563,7 +1599,7 @@ Error: 6 geometry objects have errors: Scene.repeated, Scene.duplicate, Scene.ze
 
 **The one stop.** Once every object is checked, a model with errors stops once, naming every
 object with errors (`stop_message`, `mesh_table.cpp:1047`). Warnings don't stop the run.
-- **Python API:** a `ValueError` with that text (`mcell4_converter.cpp:955`).
+- **Python API:** a `ValueError` with that text (`mcell4_converter.cpp:957`).
 - **MCell4's MDL path, also `-mdl2datamodel4`:** `mcell_error` prints `Error: ...` and the run
   ends with exit code 1 (`mcell3_world_converter.cpp:489`). `-mdl2datamodel4` then writes no data
   model.
@@ -1590,10 +1626,10 @@ counted on walls, which needs no inside.
     molecule that crosses a wall of a counted object takes the side the wall faces, so every
     crossing of an inside-out object is counted the wrong way round.
 - **Compartments** (Python API) are checked for watertightness first, in
-  `MCell4Converter::check_compartments_watertight` (`mcell4_converter.cpp:1125`, called at `:1166`).
+  `MCell4Converter::check_compartments_watertight` (`mcell4_converter.cpp:1127`, called at `:1168`).
   The lines are the same and the stop is their own; the compartment tree needs watertight meshes.
 - **`Model.release_molecules`** checks its release the same way (`check_release_usage`,
-  `model.cpp:762`). It raises a `ValueError` and releases nothing.
+  `model.cpp:808`). It raises a `ValueError` and releases nothing.
 
 The lines of `nutmeg4_mdl/0210`: an inside-out cube that the model counts inside and releases
 into by concentration, and a cube whose faces each have their own four vertices, with three
@@ -1614,7 +1650,7 @@ Error: 2 geometry objects have usage errors: Scene.inside_out, Scene.unshared; s
 ### 6.4 Wall links and region borders
 
 **Wall links.** Both converters call `GeometryObject::link_walls(p, table)` (`geometry.cpp:60`)
-once an object's walls exist (`mcell4_converter.cpp:1005`, `mcell3_world_converter.cpp:904`).
+once an object's walls exist (`mcell4_converter.cpp:1007`, `mcell3_world_converter.cpp:904`).
 - **An edge with two walls** links the wall of its first entry, the forward wall, with the wall of
   its second entry, the backward wall:
   - each wall's `nb_walls` names the other;
@@ -1665,7 +1701,7 @@ it hits a wall.
 - **Partition indices:** object vertex `v` is partition vertex `first_vertex_index + v`, and table
   wall `j` is `wall_indices[j]`.
 - **When it's set:** the converters set it with `set_mesh_check` (`geometry.cpp:116`) once the
-  walls are linked and the regions have their borders (`mcell4_converter.cpp:1065`,
+  walls are linked and the regions have their borders (`mcell4_converter.cpp:1067`,
   `mcell3_world_converter.cpp:910`).
 - **Index facts never change** during a run, since vertex moves change only coordinates: the table,
   the flags `manifold()`, `consistently_oriented()` and `watertight()` (`mesh_table.hpp:335-343`),
@@ -1738,14 +1774,14 @@ MCell4 computes itself. The run peaks at 10.46 GB, against 10.33 GB before the p
      with "Processing of counted volumes failed, terminating." (`world.cpp:152`).
    - **Non-watertight and inside-out counted objects** never get this far: the usage errors stop them.
 2. **Compartments** (BNGL compartments in the Python API, volume and surface molecules).
-   - `MCell4Converter::convert_compartments` (`mcell4_converter.cpp:1151`) first runs
+   - `MCell4Converter::convert_compartments` (`mcell4_converter.cpp:1153`) first runs
      `check_compartments_watertight` (§6.3).
    - Then `set_parent_and_children_compartments` (`compartment_utils.cpp:85`) finds each
      compartment's parent with the same containment mapping and parent search. It works on the
      meshes in the internal units the simulation will use.
    - Compartments that intersect, or a compartment with several parents, raise a `RuntimeError`.
 3. **Releases into and onto regions.** Both converters compute each release's walls, areas and box
-   themselves: Python API models at `mcell4_converter.cpp:1372` and `:1497`, MCell4's MDL path at
+   themselves: Python API models at `mcell4_converter.cpp:1374` and `:1499`, MCell4's MDL path at
    `mcell3_world_converter.cpp:1545` and `:1597`.
    - **Volume molecules** released into a region are placed by parity, with the inside test of each
      object (`collision_utils.inl:1484`), within the box of the region expression.
@@ -1772,7 +1808,7 @@ MCell4 computes itself. The run peaks at 10.46 GB, against 10.33 GB before the p
      volume molecules (§6.12).
 4. **Clamps** (volume molecules). One function builds the clamp events for both converters:
    `create_clamp_release_events` (`clamp_release_event.cpp:268`; contract at
-   `clamp_release_event.h:86-98`), called at `mcell4_converter.cpp:876` and
+   `clamp_release_event.h:86-98`), called at `mcell4_converter.cpp:878` and
    `mcell3_world_converter.cpp:2056`.
    - **The events:** one per clamp (surface class, volume molecule, side), over every wall that
      carries the class through one of its regions. Each wall is used once, in wall order.
@@ -1814,8 +1850,8 @@ MCell4 computes itself. The run peaks at 10.46 GB, against 10.33 GB before the p
    - **Before `initialize()`, or with `None`,** both getters raise the errors of the other geometry
      getters.
 8. **The OBJ export** (Python API).
-   - **The path:** `Model.export_geometry` (`model.cpp:701`) calls `World::export_geometry_to_obj`
-     (`world.cpp:823`), which calls `export_geometry_objects_to_obj` (`counted_volume_utils.cpp:359`).
+   - **The path:** `Model.export_geometry` (`model.cpp:747`) calls `World::export_geometry_to_obj`
+     (`world.cpp:850`), which calls `export_geometry_objects_to_obj` (`counted_volume_utils.cpp:359`).
    - **What it writes:** each object as given, every vertex of its `vertex_list` in that order, at
      its current position, in um. The faces are its walls in `wall_list` order, with the model's
      indices.
@@ -1948,7 +1984,7 @@ MCell4's MDL path. `Model.release_molecules` checks its own release.
 | two identical counted objects | "Identical counted objects are not supported yet, error for <A> and <B>." (printed as a warning), then "Processing of counted volumes failed, terminating." | both |
 | BNGL compartments that intersect, or with several parents | `RuntimeError` (`compartment_utils.cpp:100`, `:109`, `:131`) | Python API |
 | two walls whose shared edge is extremely short | "Detected malformed geometry object" (`src4/wall.cpp:115-117`, `:178`, `:200`); also after a vertex move | both |
-| a release or count of volume molecules on a surface region | "Cannot release volume molecule onto a surface region ." / "Cannot count volume molecules or reactions on a surface region ." (`mcell4_converter.cpp:1291`, `:1294`) | Python API |
+| a release or count of volume molecules on a surface region | "Cannot release volume molecule onto a surface region ." / "Cannot count volume molecules or reactions on a surface region ." (`mcell4_converter.cpp:1293`, `:1296`) | Python API |
 | a vertex or wall index below 0, or not below the object's count, passed to `get_vertex`, `get_vertex_unit_normal`, `add_vertex_move`, `get_wall`, `get_wall_unit_normal`, `get_wall_color` or `set_wall_color` | `RuntimeError: Vertex index -1 is out of range for vertex_list of box.`; `RuntimeError: Wall index -1 is out of range for wall_list of box.` (`libmcell/api/geometry_object.h:79-91`) | Python API |
 
 **Other messages** (the run goes on):
